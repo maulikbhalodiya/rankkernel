@@ -1,6 +1,6 @@
 === RankKernel SEO & Schema Engine ===
 Contributors: maulikbhalodiya
-Tags: seo, meta, sitemap, schema, breadcrumbs
+Tags: seo, meta tags, xml sitemap, schema, redirects
 Requires at least: 6.5
 Tested up to: 7.1
 Requires PHP: 8.2
@@ -8,37 +8,83 @@ Stable tag: 0.1.1
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
-100% free, lightweight SEO with no paywalls or upsell banners.
+Free WordPress SEO plugin with meta tags, schema markup, XML sitemaps, redirects, breadcrumbs and 404 monitoring. No upsells.
 
 == Description ==
 
-RankKernel is the zero-bloat, open-source SEO engine for WordPress:
+RankKernel is a free, open-source WordPress SEO plugin for managing SEO titles, meta descriptions, XML sitemaps, Schema.org structured data, canonical URLs, redirects and 404 monitoring, with no paywalls or upsell banners.
 
-* Metadata engine (titles, meta descriptions, robots, canonical, Open Graph, Twitter cards)
-* Content analysis
-* XML sitemaps
-* Schema (JSON-LD)
-* Breadcrumbs
-* Redirects
-* 404 monitor
-* Importers (Yoast SEO, Rank Math, AIOSEO, redirects, sitewide settings)
-* Robots.txt, llms.txt and .htaccess editors
-* IndexNow instant indexing
-* REST API (`rankkernel/v1`)
-* Support screen with site diagnostics
-* Versioned migrations
-* Uninstall purge
+Manage your website's essential SEO settings in one place. Enable only the modules you need; disabled modules are not loaded.
 
-Modules are hard-gated: a module that is off is never loaded.
+= SEO titles, meta descriptions and social sharing =
 
-RankKernel is built for single-site installations. Network activation is blocked: a network activation attempt is refused and the plugin is network-deactivated before any options, cron events or tables are created. Activate RankKernel on each site individually.
+* Manage SEO titles and meta descriptions.
+* Configure canonical URLs and robots directives.
+* Add Open Graph and Twitter Card metadata for social sharing.
+* Use sitewide metadata templates and per-post SEO settings.
 
-Hard-gated modules, single-row metadata. A module that is off is never loaded: no hooks, no queries, no bloat.
+= XML sitemaps and structured data =
+
+* Generate XML sitemaps for supported WordPress content.
+* Add Schema.org structured data using JSON-LD.
+* Configure site identity and structured-data settings.
+* Use breadcrumb functionality for site navigation.
+
+= Redirects and 404 monitoring =
+
+* Manage redirects when page URLs change.
+* Protect manually created and edited redirect rules.
+* Monitor genuine 404 requests when the optional monitoring module is enabled.
+* Use the redirect tools to manage broken or outdated URLs.
+
+= Content analysis and migration =
+
+* Analyze content using focus-keyword checks.
+* Review SEO information in the WordPress block editor.
+* Import supported SEO settings from Yoast SEO, Rank Math and All in One SEO.
+* Import supported redirect data.
+
+= Additional site tools =
+
+RankKernel also includes robots.txt, llms.txt and .htaccess editors, optional IndexNow submissions, site diagnostics, and a REST API for supported integrations.
+
+IndexNow submission does not guarantee search-engine indexing.
+
+RankKernel is designed for individual WordPress sites. Network activation is not supported.
 
 == Installation ==
 
-1. Upload the `rankkernel` folder to `/wp-content/plugins/`.
-2. Activate through the Plugins menu.
+1. Install RankKernel from the WordPress Plugins screen, or upload the `rankkernel` folder to `/wp-content/plugins/`.
+2. Activate RankKernel from the Plugins screen.
+3. Open RankKernel settings from the WordPress admin menu.
+4. Enable the SEO modules your site needs.
+5. Configure sitewide metadata such as title and description templates.
+6. Optionally enable XML sitemaps.
+7. Visit `/sitemap_index.xml` on your site to check sitemap availability.
+
+Network activation is not supported. Activate RankKernel separately on each individual site.
+
+== Frequently Asked Questions ==
+
+= Is RankKernel really free? =
+
+Yes. RankKernel's released functionality is available without paid upgrades, paywalls or upsell banners.
+
+= Where can I find my XML sitemap? =
+
+Enable the Sitemaps module and visit `/sitemap_index.xml` on your website. Availability depends on your WordPress permalink and server configuration.
+
+= Does RankKernel guarantee Google indexing? =
+
+No. RankKernel generates XML sitemaps, but search engines control crawling and indexing. IndexNow is an optional submission service and is not a guarantee of indexing.
+
+= Can I import settings from another SEO plugin? =
+
+RankKernel provides import tools for supported data from Yoast SEO, Rank Math and All in One SEO, along with redirect import functionality.
+
+= Can I activate RankKernel across a WordPress multisite network? =
+
+Network activation is not supported. RankKernel is designed to be activated separately on individual WordPress sites.
 
 == Privacy ==
 
