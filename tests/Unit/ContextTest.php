@@ -1234,4 +1234,84 @@ final class ContextTest extends TestCase {
 		$this->assertSame( 'home', $ctx->queriedType() );
 		$this->assertFalse( $ctx->isPostsIndex() );
 	}
+
+	/**
+	 * RK-P2-16: a default URL that does not match its stored attachment id
+	 * must discard the id so no wrong-image metadata can be derived.
+	 */
+	public function test_rkp216_mismatched_default_attachment_id_is_discarded(): void {
+		$query = $this->makeQuerySingular( 5 );
+		Functions\when( 'get_query_var' )->justReturn( 0 );
+		Functions\when( 'get_post_meta' )->justReturn( [] );
+		Functions\when( 'get_post_thumbnail_id' )->justReturn( 0 );
+		Functions\when( 'wp_get_attachment_url' )->justReturn( 'https://example.com/other.jpg' );
+		Functions\when( 'wp_get_attachment_image_url' )->justReturn( 'https://example.com/other-large.jpg' );
+
+		$settings = $this->makeSettingsWithOverrides(
+			[
+				'social_default_image'    => 'https://example.com/configured.jpg',
+				'social_default_image_id' => 91,
+			]
+		);
+		$ctx      = new Context( $query, $settings );
+
+		$this->assertSame( 'https://example.com/configured.jpg', $ctx->ogImage() );
+		$this->assertSame( 0, $ctx->ogImageAttachmentId(), 'an unmatched attachment id must be untrusted' );
+		$this->assertSame( '', $ctx->ogImageAlt(), 'alt from an unmatched attachment must not leak' );
+	}
+
+	/**
+	 * RK-P2-16: a configured URL matching the original attachment URL keeps
+	 * the id.
+	 */
+	public function test_rkp216_matching_original_default_url_keeps_id(): void {
+		$query = $this->makeQuerySingular( 5 );
+		Functions\when( 'get_query_var' )->justReturn( 0 );
+		Functions\when( 'get_post_meta' )->justReturn( [] );
+		Functions\when( 'get_post_thumbnail_id' )->justReturn( 0 );
+		Functions\when( 'wp_get_attachment_url' )->justReturn( 'https://example.com/default.jpg' );
+		Functions\when( 'wp_get_attachment_image_url' )->alias(
+			static fn ( int $id, string $size ): string => 'full' === $size
+				? 'https://example.com/default.jpg'
+				: 'https://example.com/default-large.jpg'
+		);
+
+		$settings = $this->makeSettingsWithOverrides(
+			[
+				'social_default_image'    => 'https://example.com/default.jpg',
+				'social_default_image_id' => 42,
+			]
+		);
+		$ctx      = new Context( $query, $settings );
+
+		$this->assertSame( 42, $ctx->ogImageAttachmentId() );
+	}
+
+	/**
+	 * RK-P2-16: a configured URL matching only the large rendition keeps the
+	 * id, validation is memoized, and a missing attachment discards it.
+	 */
+	public function test_rkp216_matching_large_default_url_and_memoization(): void {
+		$query = $this->makeQuerySingular( 5 );
+		Functions\when( 'get_query_var' )->justReturn( 0 );
+		Functions\when( 'get_post_meta' )->justReturn( [] );
+		Functions\when( 'get_post_thumbnail_id' )->justReturn( 0 );
+		Functions\expect( 'wp_get_attachment_url' )->once()->with( 42 )->andReturn( 'https://example.com/default-original.jpg' );
+		Functions\expect( 'wp_get_attachment_image_url' )->twice()->andReturnUsing(
+			static fn ( int $id, string $size ): string => 'large' === $size
+				? 'https://example.com/default-large.jpg'
+				: 'https://example.com/default-full.jpg'
+		);
+
+		$settings = $this->makeSettingsWithOverrides(
+			[
+				'social_default_image'    => 'https://example.com/default-large.jpg',
+				'social_default_image_id' => 42,
+			]
+		);
+		$ctx      = new Context( $query, $settings );
+
+		$this->assertSame( 42, $ctx->ogImageAttachmentId() );
+		$this->assertSame( 42, $ctx->ogImageAttachmentId(), 'validation must be memoized per context' );
+	}
 }

@@ -910,7 +910,13 @@ final class HeadRenderer {
 			$attachmentId = $ctx->ogImageAttachmentId();
 
 			if ( $attachmentId > 0 && function_exists( 'wp_get_attachment_image_src' ) ) {
-				$src = wp_get_attachment_image_src( $attachmentId, 'large' );
+				$size = $ctx->ogImageSize();
+
+				if ( '' === $size || ! in_array( $size, [ 'full', 'large' ], true ) ) {
+					$size = 'large';
+				}
+
+				$src = wp_get_attachment_image_src( $attachmentId, $size );
 
 				if ( is_array( $src ) ) {
 					echo '<meta property="og:image:width" content="' . esc_attr( (string) $src[1] ) . '" />' . "\n";

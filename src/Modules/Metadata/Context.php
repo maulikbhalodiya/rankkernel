@@ -1021,9 +1021,9 @@ final class Context {
 	}
 
 	/**
-	 * Cached og-image data (url + attachment id) for single-source resolution.
+	 * Cached og-image data (url, validated attachment id and matched size).
 	 *
-	 * @var array{url:string,id:int}|null
+	 * @var array{url:string,id:int,size:string}|null
 	 */
 	private ?array $ogImageData = null;
 
@@ -1036,10 +1036,11 @@ final class Context {
 	 * The site default resolves from a non empty URL alone, even when its
 	 * attachment id is 0 or absent. In that case the id stays 0 and no
 	 * attachment lookup occurs, so no dimensions or alt are attached. A
-	 * positive id is preserved as before. An empty URL keeps the empty
-	 * fallback.
+	 * positive id is kept only when one of its WordPress URL variants matches
+	 * the configured URL, so dimensions and alt cannot come from a different
+	 * image. An empty URL keeps the empty fallback.
 	 *
-	 * @return array{url:string,id:int} The result.
+	 * @return array{url:string,id:int,size:string} The result.
 	 */
 	private function resolveOgImageData(): array {
 		if ( null !== $this->ogImageData ) {
@@ -1052,8 +1053,9 @@ final class Context {
 		// 1) Custom URL, id 0, never use attachment dimensions.
 		if ( is_array( $og ) && isset( $og['image'] ) && is_string( $og['image'] ) && '' !== trim( $og['image'] ) ) {
 			$this->ogImageData = [
-				'url' => trim( $og['image'] ),
-				'id'  => 0,
+				'url'  => trim( $og['image'] ),
+				'id'   => 0,
+				'size' => '',
 			];
 
 			return $this->ogImageData;
@@ -1070,8 +1072,9 @@ final class Context {
 
 			if ( is_string( $url ) && '' !== $url ) {
 				$this->ogImageData = [
-					'url' => $url,
-					'id'  => (int) $og['image_id'],
+					'url'  => $url,
+					'id'   => (int) $og['image_id'],
+					'size' => 'large',
 				];
 
 				return $this->ogImageData;
@@ -1088,8 +1091,9 @@ final class Context {
 
 					if ( is_string( $url ) && '' !== $url ) {
 						$this->ogImageData = [
-							'url' => $url,
-							'id'  => (int) $thumbId,
+							'url'  => $url,
+							'id'   => (int) $thumbId,
+							'size' => 'large',
 						];
 
 						return $this->ogImageData;
@@ -1105,20 +1109,74 @@ final class Context {
 		$defaultId    = is_numeric( $defaultId ) ? (int) $defaultId : 0;
 
 		if ( '' !== $defaultImage ) {
+			$id   = $defaultId > 0 ? $defaultId : 0;
+			$size = '';
+
+			if ( $id > 0 ) {
+				// The configured URL is authoritative. Keep the attachment
+				// only when one of its WordPress-provided variants matches
+				// that exact URL, so dimensions and alt cannot come from a
+				// different image. Validation is bounded to this one id and
+				// runs once per context through the memoized resolver.
+				[ $id, $size ] = $this->matchAttachment( $id, $defaultImage );
+			}
+
 			$this->ogImageData = [
-				'url' => $defaultImage,
-				'id'  => $defaultId > 0 ? $defaultId : 0,
+				'url'  => $defaultImage,
+				'id'   => $id,
+				'size' => $size,
 			];
 
 			return $this->ogImageData;
 		}
 
 		$this->ogImageData = [
-			'url' => '',
-			'id'  => 0,
+			'url'  => '',
+			'id'   => 0,
+			'size' => '',
 		];
 
 		return $this->ogImageData;
+	}
+
+	/**
+	 * Validate a configured attachment id against the authoritative image URL.
+	 *
+	 * Compares the configured URL, using exact string equality, with the
+	 * original attachment URL and the full and large image variants that
+	 * WordPress resolves for the id. No reverse lookup, media scan, filename
+	 * heuristic or network request is performed. When the original URL API is
+	 * unavailable the legacy id is preserved, which keeps unit contexts that
+	 * do not model WordPress attachment functions on their previous path.
+	 *
+	 * @param int    $id  Stored attachment id.
+	 * @param string $url Authoritative configured image URL.
+	 * @return array{0: int, 1: string} Validated id and matching size, or 0 and empty string.
+	 */
+	private function matchAttachment( int $id, string $url ): array {
+		if ( ! function_exists( 'wp_get_attachment_url' ) ) {
+			return [ $id, '' ];
+		}
+
+		$original = wp_get_attachment_url( $id );
+
+		if ( is_string( $original ) && trim( $original ) === $url ) {
+			return [ $id, 'full' ];
+		}
+
+		if ( ! function_exists( 'wp_get_attachment_image_url' ) ) {
+			return [ 0, '' ];
+		}
+
+		foreach ( [ 'full', 'large' ] as $size ) {
+			$variant = wp_get_attachment_image_url( $id, $size );
+
+			if ( is_string( $variant ) && trim( $variant ) === $url ) {
+				return [ $id, $size ];
+			}
+		}
+
+		return [ 0, '' ];
 	}
 
 	/**
@@ -1139,6 +1197,18 @@ final class Context {
 	 */
 	public function ogImageAttachmentId(): int {
 		return $this->resolveOgImageData()['id'];
+	}
+
+	/**
+	 * Image size variant that matched the authoritative URL, or empty.
+	 *
+	 * HeadRenderer uses this so dimensions describe the emitted image, not a
+	 * different rendition of the same attachment.
+	 *
+	 * @return string The matched size or empty string.
+	 */
+	public function ogImageSize(): string {
+		return $this->resolveOgImageData()['size'];
 	}
 
 	/**
