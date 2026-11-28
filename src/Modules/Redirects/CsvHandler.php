@@ -513,8 +513,26 @@ final class CsvHandler {
 	 * @return string Escaped cell text.
 	 */
 	public static function escape_cell( string $value ): string {
-		if ( '' !== $value && 1 === preg_match( '/\A[=+\-@\t\r]/u', $value ) ) {
+		if ( '' === $value ) {
+			return $value;
+		}
+
+		$first = $value[0];
+
+		// Byte comparison instead of a unicode regex: a preg_match failure on
+		// invalid UTF-8 must never turn an unsafe prefix into unescaped output.
+		if ( in_array( $first, [ '=', '+', '-', '@', "\t", "\r", "\n", "\0" ], true ) ) {
 			return "'" . $value;
+		}
+
+		// A spreadsheet may strip leading whitespace before parsing a formula,
+		// so a formula after a whitespace or control run is treated the same.
+		if ( ' ' === $first ) {
+			$rest = ltrim( $value, " \t\r\n\0\x0B" );
+
+			if ( '' !== $rest && in_array( $rest[0], [ '=', '+', '-', '@' ], true ) ) {
+				return "'" . $value;
+			}
 		}
 
 		return $value;
