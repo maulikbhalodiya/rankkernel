@@ -650,4 +650,46 @@ final class SchemaPiecesTest extends TestCase {
 		$this->assertSame( 'https://example.com/hello/#article', ( new ArticlePiece() )->build( $ctx )['@id'] );
 		$this->assertSame( 'https://example.com/hello/#breadcrumb', ( new BreadcrumbPiece() )->build( $ctx )['@id'] );
 	}
+
+	/**
+	 * Test article omits author for an authorless post.
+	 */
+	public function test_article_omits_author_for_authorless_post(): void {
+		Functions\when( 'get_post_field' )->justReturn( '' );
+
+		$ctx   = $this->makeContext( $this->singularQuery() );
+		$build = ( new ArticlePiece() )->build( $ctx );
+
+		$this->assertArrayNotHasKey( 'author', $build );
+	}
+
+	/**
+	 * Test article omits external author when the Person node is suppressed.
+	 */
+	public function test_article_omits_external_author_when_schema_author_disabled(): void {
+		Functions\when( 'get_post_field' )->alias(
+			static fn ( string $field, int $id ): string => 'post_author' === $field ? '7' : '' // phpcs:ignore Generic.CodeAnalysis.UnusedFunctionParameter.FoundAfterLastUsed -- stub mirrors the WordPress get_post_field signature.
+		);
+		Functions\when( 'get_author_posts_url' )->justReturn( 'https://external.example/author/jane/' );
+
+		$ctx   = $this->makeContext( $this->singularQuery(), [ 'schema_author' => false ] );
+		$build = ( new ArticlePiece() )->build( $ctx );
+
+		$this->assertArrayNotHasKey( 'author', $build );
+	}
+
+	/**
+	 * Test person authorNodeId agrees with the built Person node id.
+	 */
+	public function test_person_author_node_id_matches_built_node(): void {
+		Functions\when( 'get_post_field' )->alias(
+			static fn ( string $field, int $id ): string => 'post_author' === $field ? '7' : '' // phpcs:ignore Generic.CodeAnalysis.UnusedFunctionParameter.FoundAfterLastUsed -- stub mirrors the WordPress get_post_field signature.
+		);
+
+		$ctx   = $this->makeContext( $this->singularQuery() );
+		$piece = new PersonPiece();
+		$build = $piece->build( $ctx );
+
+		$this->assertSame( $build['@id'], $piece->authorNodeId( $ctx ) );
+	}
 }
