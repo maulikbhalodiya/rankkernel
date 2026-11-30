@@ -1805,6 +1805,7 @@ final class HeadRendererTest extends TestCase {
 			static fn ( string $field, int $id ): mixed => 'post_author' === $field && 1 === $id ? 7 : ''
 		);
 		Functions\when( 'get_user_meta' )->justReturn( '@author' );
+		Functions\when( 'wp_get_attachment_url' )->justReturn( 'https://example.com/default.jpg' );
 		Functions\when( 'wp_get_attachment_image_url' )->justReturn( 'https://example.com/attachment.jpg' );
 		Functions\when( 'wp_get_attachment_image_src' )->justReturn( [ 'https://example.com/attachment.jpg', 1200, 630 ] );
 		Functions\when( 'get_author_posts_url' )->justReturn( 'https://example.com/author/jane/' );

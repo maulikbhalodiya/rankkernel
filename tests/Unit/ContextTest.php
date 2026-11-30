@@ -920,6 +920,7 @@ final class ContextTest extends TestCase {
 		Functions\when( 'get_query_var' )->justReturn( 0 );
 		Functions\when( 'get_post_meta' )->justReturn( [] );
 		Functions\when( 'get_post_thumbnail_id' )->justReturn( 0 );
+		Functions\when( 'wp_get_attachment_url' )->justReturn( 'https://example.com/default.jpg' );
 		Functions\expect( 'wp_get_attachment_image_url' )->never();
 
 		$settings = $this->makeSettingsWithOverrides(
