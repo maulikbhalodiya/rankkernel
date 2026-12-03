@@ -2262,6 +2262,28 @@
 		var setStoreError = storeErrorState[ 1 ];
 		var timersRef = useRef( {} );
 		var timers = timersRef.current || {};
+		var pendingRef = useRef( {} );
+
+		// Save shortcuts must not race the 150ms draft flush. Flushing here is
+		// version independent: WordPress 6.5 has no editor.preSavePost filter,
+		// so the editor store is updated before the core save handler reads it.
+		useEffect( function () {
+			if ( ! document || 'function' !== typeof document.addEventListener ) {
+				return;
+			}
+
+			function onSaveShortcut( event ) {
+				if ( ( event.ctrlKey || event.metaKey ) && ! event.altKey && 's' === String( event.key ).toLowerCase() ) {
+					flushPending();
+				}
+			}
+
+			document.addEventListener( 'keydown', onSaveShortcut, true );
+
+			return function () {
+				document.removeEventListener( 'keydown', onSaveShortcut, true );
+			};
+		}, [] );
 
 		// Every store write funnels through here so the REST payload shape is
 		// normalized in exactly one place.
@@ -2284,11 +2306,39 @@
 			editPost( { meta: payload } );
 		}
 
+		/**
+		 * Latest metadata from the editor store.
+		 *
+		 * A debounced write may run after another write has already changed
+		 * the store. Reading at write time keeps those writes from replacing
+		 * each other with the metadata snapshot captured by an older render.
+		 * The render snapshot remains the fallback when the store is
+		 * unavailable, preserving the existing failure behavior.
+		 */
+		function currentMeta() {
+			try {
+				var editor = window.wp && window.wp.data && 'function' === typeof window.wp.data.select
+					? window.wp.data.select( 'core/editor' )
+					: null;
+				var edited = editor && 'function' === typeof editor.getEditedPostAttribute
+					? editor.getEditedPostAttribute( 'meta' )
+					: null;
+
+				if ( edited && edited[ META_KEY ] ) {
+					return withMeta( edited[ META_KEY ] );
+				}
+			} catch ( e ) {
+				// Fall through to the render snapshot.
+			}
+
+			return withMeta( meta );
+		}
+
 		function pushValue( path, value ) {
 			if ( ! requireStore() ) {
 				return;
 			}
-			var next = withMeta( meta );
+			var next = currentMeta();
 			if ( 'title' === path || 'description' === path ) {
 				next[ path ] = value;
 			} else if ( 'focus_keywords' === path ) {
@@ -2346,19 +2396,34 @@
 				next[ key ] = drafts[ key ];
 			} );
 			next[ path ] = value;
+			pendingRef.current[ path ] = value;
 			setDrafts( next );
 			if ( timers[ path ] ) {
 				clearTimeout( timers[ path ] );
 			}
 			timers[ path ] = setTimeout( function () {
+				delete pendingRef.current[ path ];
 				pushValue( path, value );
 			}, DEBOUNCE_MS );
+		}
+
+		function flushPending() {
+			Object.keys( pendingRef.current ).forEach( function ( path ) {
+				if ( timers[ path ] ) {
+					clearTimeout( timers[ path ] );
+					delete timers[ path ];
+				}
+				var value = pendingRef.current[ path ];
+				delete pendingRef.current[ path ];
+				pushValue( path, value );
+			} );
 		}
 
 		function clearDraft( path ) {
 			if ( timers[ path ] ) {
 				clearTimeout( timers[ path ] );
 			}
+			delete pendingRef.current[ path ];
 			if ( drafts[ path ] !== undefined ) {
 				var next = {};
 				Object.keys( drafts ).forEach( function ( key ) {
