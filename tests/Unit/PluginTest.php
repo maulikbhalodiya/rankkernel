@@ -15,6 +15,7 @@ use PHPUnit\Framework\Attributes\PreserveGlobalState;
 use PHPUnit\Framework\Attributes\RunInSeparateProcess;
 use PHPUnit\Framework\TestCase;
 use RankKernel\Admin\HtaccessFile;
+use RankKernel\Admin\MetadataBox;
 use RankKernel\Modules\ModuleEnableMap;
 use RankKernel\Modules\ModuleManager;
 use RankKernel\Modules\Metadata\MetadataModule;
@@ -139,6 +140,73 @@ final class PluginTest extends TestCase {
 		$this->assertInstanceOf( ModuleManager::class, $manager );
 		$enabled = $manager->enabledModules();
 		$this->assertArrayHasKey( 'metadata', $enabled );
+	}
+
+	/**
+	 * The metadata editor hooks are absent when the metadata module is off.
+	 */
+	public function test_metadata_editor_hooks_are_absent_when_the_module_is_disabled(): void {
+		$this->assertMetadataEditorHookPresence( [], false );
+	}
+
+	/**
+	 * The metadata editor hooks are present when the metadata module is on.
+	 */
+	public function test_metadata_editor_hooks_are_present_when_the_module_is_enabled(): void {
+		$this->assertMetadataEditorHookPresence( [ 'metadata' ], true );
+	}
+
+	/**
+	 * Boot the plugin with the given modules and inspect the editor hooks.
+	 *
+	 * @param string[] $modules Enabled module ids.
+	 * @param bool     $expected Whether the metadata editor hooks must exist.
+	 */
+	private function assertMetadataEditorHookPresence( array $modules, bool $expected ): void {
+		$hooks = [];
+
+		Functions\when( 'is_admin' )->justReturn( true );
+		Functions\when( 'add_action' )->alias(
+			static function ( string $hook, callable $callback, int $priority = 10, int $accepted_args = 1 ) use ( &$hooks ): bool {
+				unset( $priority, $accepted_args );
+				$hooks[ $hook ][] = $callback;
+
+				return true;
+			}
+		);
+		Functions\when( 'get_option' )->alias(
+			static function ( string $key, mixed $fallback = false ) use ( $modules ) {
+				if ( 'rankkernel_modules' === $key ) {
+					return $modules;
+				}
+				if ( 'rankkernel_settings' === $key ) {
+					return [];
+				}
+
+				return $fallback;
+			}
+		);
+		Functions\when( 'get_post_meta' )->justReturn( [] );
+		Functions\when( 'get_term_meta' )->justReturn( [] );
+		Functions\when( 'do_action' )->justReturn( null );
+
+		if ( ! defined( 'RANKKERNEL_FILE' ) ) {
+			define( 'RANKKERNEL_FILE', '/tmp/rankkernel.php' );
+		}
+
+		Plugin::getInstance()->registerCoreServices();
+
+		$found = false;
+
+		foreach ( $hooks['admin_enqueue_scripts'] ?? [] as $callback ) {
+			if ( is_array( $callback ) && $callback[0] instanceof MetadataBox ) {
+				$found = true;
+
+				break;
+			}
+		}
+
+		$this->assertSame( $expected, $found, 'the metadata editor hook gate must follow the metadata module' );
 	}
 
 	/**

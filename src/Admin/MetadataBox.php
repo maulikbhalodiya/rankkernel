@@ -67,6 +67,7 @@ final class MetadataBox {
 	private const EDITOR_STYLE    = 'rankkernel-metadata-editor';
 	private const MODAL_STYLE     = 'rankkernel-metadata-modal';
 	private const CLASSIC_STYLE   = 'rankkernel-metadata-classic';
+	private const PREVIEW_SCRIPT  = 'rankkernel-metadata-preview';
 	private const SIDEBAR_SCRIPT  = 'rankkernel-metadata-sidebar';
 	private const ANALYSIS_SCRIPT = 'rankkernel-analysis-editor';
 	private const LOCALIZE_NAME   = 'rankkernelMetaEditor';
@@ -325,6 +326,23 @@ final class MetadataBox {
 	private ?string $saveStatus = null;
 
 	/**
+	 * Request-local social preview cache keyed by post id.
+	 *
+	 * View preparation and localization both need the same resolved preview,
+	 * so one pass is shared instead of resolving attachments twice.
+	 *
+	 * @var array<int, array<string, mixed>>
+	 */
+	private array $socialPreviewCache = [];
+
+	/**
+	 * Request-local attachment URL cache keyed by attachment id.
+	 *
+	 * @var array<int, string>
+	 */
+	private array $attachmentImageCache = [];
+
+	/**
 	 * Constructor.
 	 *
 	 * @param SettingsStore|null          $store          Settings store override, test double seam.
@@ -405,6 +423,7 @@ final class MetadataBox {
 
 		$pluginFile = defined( 'RANKKERNEL_FILE' ) ? (string) RANKKERNEL_FILE : '';
 		$scriptSrc  = function_exists( 'plugins_url' ) ? plugins_url( 'assets/js/metadata-editor.js', $pluginFile ) : '';
+		$previewSrc = function_exists( 'plugins_url' ) ? plugins_url( 'assets/js/metadata-preview.js', $pluginFile ) : '';
 		$styleSrc   = function_exists( 'plugins_url' ) ? plugins_url( 'assets/css/metadata-editor.css', $pluginFile ) : '';
 		$modalSrc   = function_exists( 'plugins_url' ) ? plugins_url( 'assets/css/metadata-modal.css', $pluginFile ) : '';
 		$classicSrc = function_exists( 'plugins_url' ) ? plugins_url( 'assets/css/metadata-classic.css', $pluginFile ) : '';
@@ -424,7 +443,8 @@ final class MetadataBox {
 			wp_enqueue_style( self::CLASSIC_STYLE );
 		}
 
-		wp_register_script( self::EDITOR_SCRIPT, $scriptSrc, [ 'wp-i18n' ], $version, true );
+		wp_register_script( self::PREVIEW_SCRIPT, $previewSrc, [], $version, true );
+		wp_register_script( self::EDITOR_SCRIPT, $scriptSrc, [ self::PREVIEW_SCRIPT, 'wp-i18n' ], $version, true );
 
 		if ( function_exists( 'wp_set_script_translations' ) ) {
 			wp_set_script_translations( self::EDITOR_SCRIPT, 'rankkernel' );
@@ -434,6 +454,7 @@ final class MetadataBox {
 			wp_localize_script( self::EDITOR_SCRIPT, self::LOCALIZE_NAME, $this->localizedState( $this->currentPostId() ) );
 		}
 
+		wp_enqueue_script( self::PREVIEW_SCRIPT );
 		wp_enqueue_script( self::EDITOR_SCRIPT );
 
 		if ( $this->analysisEnabled() ) {
@@ -462,11 +483,13 @@ final class MetadataBox {
 
 		$pluginFile = defined( 'RANKKERNEL_FILE' ) ? (string) RANKKERNEL_FILE : '';
 		$scriptSrc  = function_exists( 'plugins_url' ) ? plugins_url( 'assets/js/metadata-sidebar.js', $pluginFile ) : '';
+		$previewSrc = function_exists( 'plugins_url' ) ? plugins_url( 'assets/js/metadata-preview.js', $pluginFile ) : '';
 		$version    = Plugin::version();
 
 		$engine = $this->analysisEnabled() ? $this->enqueueAnalysisEngine() : [];
-		$deps   = array_merge( [ 'wp-plugins', 'wp-edit-post', 'wp-element', 'wp-components', 'wp-data', 'wp-i18n' ], $engine );
+		$deps   = array_merge( [ self::PREVIEW_SCRIPT, 'wp-plugins', 'wp-edit-post', 'wp-element', 'wp-components', 'wp-data', 'wp-i18n' ], $engine );
 
+		wp_register_script( self::PREVIEW_SCRIPT, $previewSrc, [], $version, true );
 		wp_register_script( self::SIDEBAR_SCRIPT, $scriptSrc, $deps, $version, true );
 
 		if ( function_exists( 'wp_set_script_translations' ) ) {
@@ -477,6 +500,7 @@ final class MetadataBox {
 			wp_localize_script( self::SIDEBAR_SCRIPT, self::LOCALIZE_NAME, $this->localizedState( $this->currentPostId() ) );
 		}
 
+		wp_enqueue_script( self::PREVIEW_SCRIPT );
 		wp_enqueue_script( self::SIDEBAR_SCRIPT );
 	}
 
@@ -535,7 +559,7 @@ final class MetadataBox {
 		$ogImageId       = isset( $og['image_id'] ) ? (int) $og['image_id'] : 0;
 		$twitterImageUrl = isset( $twitter['image'] ) ? (string) $twitter['image'] : '';
 		$twitterImageId  = isset( $twitter['image_id'] ) ? (int) $twitter['image_id'] : 0;
-		$defaultOgImage  = $this->defaultOgImage( $postId );
+		$socialPreview   = $this->socialPreviewData( $postId, $meta, $context, $effectiveTitle, $effectiveDescription );
 
 		$cardOptions = [
 			[
@@ -747,8 +771,8 @@ final class MetadataBox {
 		$titleEffective       = $this->resolveTemplate( null, $titleTemplate, 'title_template' );
 		$descriptionEffective = '' !== trim( $descriptionTemplate ) ? $descriptionTemplate : '';
 
-		$siteName       = '';
-		$defaultOgImage = '';
+		$siteName      = '';
+		$socialPreview = $postId > 0 ? [] : $this->socialPreviewData( 0 );
 
 		if ( $postId > 0 ) {
 			$context = $this->contextFor( $postId );
@@ -758,8 +782,8 @@ final class MetadataBox {
 			$titleEffective       = $this->effectiveTitle( $context, $meta );
 			$descriptionEffective = $this->effectiveDescription( $context, $meta );
 
-			$siteName       = $context->siteName();
-			$defaultOgImage = $this->defaultOgImage( $postId );
+			$siteName      = $context->siteName();
+			$socialPreview = $this->socialPreviewData( $postId, $meta, $context, $titleEffective, $descriptionEffective );
 		}
 
 		$permalink = ( $postId > 0 && function_exists( 'get_permalink' ) ) ? (string) get_permalink( $postId ) : '';
@@ -786,7 +810,10 @@ final class MetadataBox {
 				'description' => self::DESCRIPTION_LIMIT,
 			],
 			'defaults'    => [
-				'ogImage' => $defaultOgImage,
+				'siteDefaultImage'       => $socialPreview['siteDefaultImage'],
+				'featuredImage'          => $socialPreview['featuredImage'],
+				'ogAttachmentImage'      => $socialPreview['ogAttachmentImage'],
+				'twitterAttachmentImage' => $socialPreview['twitterAttachmentImage'],
 			],
 			'strings'     => $this->strings(),
 			'restPath'    => $this->restPath( $postId ),
@@ -1089,28 +1116,182 @@ final class MetadataBox {
 	}
 
 	/**
-	 * Resolve the default Open Graph image for a post.
+	 * Resolve the effective social preview for a post.
 	 *
-	 * Uses the featured image so the Social tab can show what will be
-	 * inherited when no override is set.
+	 * Mirrors the frontend chains: Open Graph falls back to the matching
+	 * attachment, the featured image and then the sitewide URL; Twitter falls
+	 * back to its matching attachment and then the resolved Open Graph image.
+	 * Card type follows image availability, and an explicit summary stays
+	 * summary. The result is memoized per post so view preparation and
+	 * localization share one bounded pass.
 	 *
-	 * @param int $postId Current post id.
-	 * @return string The result.
+	 * @param int                       $postId               Current post id.
+	 * @param array<string, mixed>|null $meta                 Optional already-read payload.
+	 * @param Context|null              $context              Optional already-built context.
+	 * @param string|null               $effectiveTitle       Optional already-resolved title.
+	 * @param string|null               $effectiveDescription Optional already-resolved description.
+	 * @return array<string, mixed> The resolved preview and identity data.
 	 */
-	private function defaultOgImage( int $postId ): string {
-		if ( ! function_exists( 'get_post_thumbnail_id' ) || ! function_exists( 'wp_get_attachment_image_url' ) ) {
+	private function socialPreviewData( int $postId, ?array $meta = null, ?Context $context = null, ?string $effectiveTitle = null, ?string $effectiveDescription = null ): array {
+		if ( isset( $this->socialPreviewCache[ $postId ] ) ) {
+			return $this->socialPreviewCache[ $postId ];
+		}
+
+		$meta = null !== $meta ? $meta : ( $postId > 0 ? $this->safePayload( $postId ) : MetaPayload::defaults() );
+
+		$og = $this->subtree( $meta, 'og' );
+		$tw = $this->subtree( $meta, 'twitter' );
+
+		$ogCustom = $this->usableImageUrl( $og['image'] ?? '' );
+		$twCustom = $this->usableImageUrl( $tw['image'] ?? '' );
+		$ogId     = isset( $og['image_id'] ) && is_numeric( $og['image_id'] ) ? (int) $og['image_id'] : 0;
+		$twId     = isset( $tw['image_id'] ) && is_numeric( $tw['image_id'] ) ? (int) $tw['image_id'] : 0;
+
+		$featuredId  = 0;
+		$featuredUrl = '';
+
+		if ( $postId > 0 && function_exists( 'get_post_thumbnail_id' ) ) {
+			$featuredId = (int) get_post_thumbnail_id( $postId );
+
+			if ( $featuredId > 0 ) {
+				$featuredUrl = $this->attachmentImageUrl( $featuredId );
+			}
+		}
+
+		$siteDefault     = $this->usableImageUrl( $this->store->get( 'social_default_image', '' ) );
+		$ogAttachmentUrl = $ogId > 0 ? $this->attachmentImageUrl( $ogId ) : '';
+		$twAttachmentUrl = $twId > 0 ? $this->attachmentImageUrl( $twId ) : '';
+
+		$ogImage = $ogCustom;
+
+		if ( '' === $ogImage ) {
+			$ogImage = $ogAttachmentUrl;
+		}
+
+		if ( '' === $ogImage ) {
+			$ogImage = $featuredUrl;
+		}
+
+		if ( '' === $ogImage ) {
+			$ogImage = $siteDefault;
+		}
+
+		$twitterImage = $twCustom;
+
+		if ( '' === $twitterImage ) {
+			$twitterImage = $twAttachmentUrl;
+		}
+
+		if ( '' === $twitterImage ) {
+			$twitterImage = $ogImage;
+		}
+
+		$storedCard = isset( $tw['card'] ) && is_scalar( $tw['card'] ) ? trim( (string) $tw['card'] ) : '';
+		$card       = 'summary' === $storedCard ? 'summary' : ( '' !== $twitterImage ? 'summary_large_image' : 'summary' );
+
+		$ogTitle = isset( $og['title'] ) && is_scalar( $og['title'] ) ? trim( (string) $og['title'] ) : '';
+		$twTitle = isset( $tw['title'] ) && is_scalar( $tw['title'] ) ? trim( (string) $tw['title'] ) : '';
+
+		$ogDescription = isset( $og['description'] ) && is_scalar( $og['description'] ) ? trim( (string) $og['description'] ) : '';
+		$twDescription = isset( $tw['description'] ) && is_scalar( $tw['description'] ) ? trim( (string) $tw['description'] ) : '';
+
+		if ( null === $effectiveTitle ) {
+			$effectiveTitle = null !== $context ? $this->effectiveTitle( $context, $meta ) : '';
+		}
+
+		if ( null === $effectiveDescription ) {
+			$effectiveDescription = null !== $context ? $this->effectiveDescription( $context, $meta ) : '';
+		}
+
+		$data = [
+			'ogImage'                => $ogImage,
+			'twitterImage'           => $twitterImage,
+			'card'                   => $card,
+			'title'                  => '' !== $twTitle ? $twTitle : ( '' !== $ogTitle ? $ogTitle : $effectiveTitle ),
+			'description'            => '' !== $twDescription ? $twDescription : ( '' !== $ogDescription ? $ogDescription : $effectiveDescription ),
+			'siteDefaultImage'       => $siteDefault,
+			'featuredImage'          => [
+				'id'  => $featuredId,
+				'url' => $featuredUrl,
+			],
+			'ogAttachmentImage'      => [
+				'id'  => $ogId,
+				'url' => $ogAttachmentUrl,
+			],
+			'twitterAttachmentImage' => [
+				'id'  => $twId,
+				'url' => $twAttachmentUrl,
+			],
+		];
+
+		$this->socialPreviewCache[ $postId ] = $data;
+
+		return $data;
+	}
+
+	/**
+	 * Resolve an attachment URL for the preview, memoized per request.
+	 *
+	 * @param int $id Attachment id.
+	 * @return string Usable large image URL or an empty string.
+	 */
+	private function attachmentImageUrl( int $id ): string {
+		if ( $id <= 0 || ! function_exists( 'wp_get_attachment_image_url' ) ) {
 			return '';
 		}
 
-		$thumbId = (int) get_post_thumbnail_id( $postId );
+		if ( array_key_exists( $id, $this->attachmentImageCache ) ) {
+			return $this->attachmentImageCache[ $id ];
+		}
 
-		if ( $thumbId <= 0 ) {
+		$url = $this->usableImageUrl( wp_get_attachment_image_url( $id, 'large' ) );
+
+		$this->attachmentImageCache[ $id ] = $url;
+
+		return $url;
+	}
+
+	/**
+	 * Whether a candidate is a usable image URL for the preview.
+	 *
+	 * Accepts absolute http(s), protocol relative and root relative URLs.
+	 * Rejects other schemes, scheme-less strings and values containing
+	 * whitespace. The media picker and MetaPayload already restrict stored
+	 * values to these forms; this guard keeps the preview safe when an
+	 * unsaved or tampered value reaches it.
+	 *
+	 * @param mixed $value Candidate value.
+	 * @return string Usable URL or an empty string.
+	 */
+	private function usableImageUrl( mixed $value ): string {
+		if ( ! is_string( $value ) ) {
 			return '';
 		}
 
-		$url = wp_get_attachment_image_url( $thumbId, 'large' );
+		$url = trim( $value );
 
-		return is_string( $url ) ? $url : '';
+		if ( '' === $url || preg_match( '/\s/', $url ) ) {
+			return '';
+		}
+
+		$isAbsolute = (bool) preg_match( '#^https?://#i', $url );
+
+		if ( $isAbsolute ) {
+			$isAbsolute = '' !== (string) preg_replace( '#^https?://#i', '', $url );
+		}
+
+		$minimum    = str_starts_with( $url, '//' ) ? 3 : 2;
+		$isRelative = str_starts_with( $url, '/' ) && strlen( $url ) >= $minimum;
+
+		if ( ! $isAbsolute && ! $isRelative ) {
+			return '';
+		}
+
+		if ( function_exists( 'esc_url_raw' ) ) {
+			return (string) esc_url_raw( $url );
+		}
+
+		return $url;
 	}
 
 	/**

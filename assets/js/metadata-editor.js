@@ -22,6 +22,7 @@
 	var limits = cfg.limits || {};
 	var defaults = cfg.defaults || {};
 	var strings = cfg.strings || {};
+	var previewApi = window.rankkernelMetaEditorPreview || {};
 	var TITLE_LIMIT = parseInt( limits.title, 10 ) || 60;
 	var DESC_LIMIT = parseInt( limits.description, 10 ) || 160;
 	var MEASURE_FONT = '16px Arial, sans-serif';
@@ -421,33 +422,39 @@
 	}
 
 	function socialTitle( values ) {
-		if ( String( values.ogTitle ).trim() !== '' ) {
-			return String( values.ogTitle );
-		}
 		if ( String( values.twTitle ).trim() !== '' ) {
 			return String( values.twTitle );
+		}
+		if ( String( values.ogTitle ).trim() !== '' ) {
+			return String( values.ogTitle );
 		}
 		return effectiveValue( values.title, 'title' ).text;
 	}
 
 	function socialDescription( values ) {
+		if ( String( values.twDescription ).trim() !== '' ) {
+			return String( values.twDescription );
+		}
 		if ( String( values.ogDescription ).trim() !== '' ) {
 			return String( values.ogDescription );
 		}
-		if ( String( values.twDescription ).trim() !== '' ) {
-			return String( values.twDescription );
+		if ( 'function' === typeof previewApi.resolveSocialDescription ) {
+			return previewApi.resolveSocialDescription( values.description, String( templates.description || '' ) );
 		}
 		return effectiveValue( values.description, 'description' ).text;
 	}
 
-	function socialImage( values ) {
-		if ( String( values.ogImage ).trim() !== '' ) {
-			return String( values.ogImage ).trim();
+	/**
+	 * Resolve the effective Twitter/X card through the shared resolver.
+	 *
+	 * Returns null when the shared asset is unavailable so the server-rendered
+	 * preview stays intact instead of being replaced by a divergent copy.
+	 */
+	function socialPreview( values ) {
+		if ( 'function' !== typeof previewApi.resolveSocialPreview ) {
+			return null;
 		}
-		if ( String( values.twImage ).trim() !== '' ) {
-			return String( values.twImage ).trim();
-		}
-		return String( defaults.ogImage || '' );
+		return previewApi.resolveSocialPreview( values, defaults );
 	}
 
 	function updateSocial( root, values ) {
@@ -455,15 +462,19 @@
 		if ( ! box ) {
 			return;
 		}
+		var preview = socialPreview( values );
+		if ( ! preview ) {
+			return;
+		}
 		var title = socialTitle( values );
 		var desc = socialDescription( values );
-		var image = socialImage( values );
+		var image = preview.twitterImage;
+		var card = preview.card;
 		var titleNode = $( box, '[data-rk-social-title]' );
 		var descNode = $( box, '[data-rk-social-desc]' );
 		var siteNode = $( box, '[data-rk-social-site]' );
 		var imgNode = $( box, '[data-rk-social-image]' );
 		var cardNode = $( box, '[data-rk-social-card]' );
-		var card = String( values.twCard || 'summary_large_image' );
 		if ( titleNode ) {
 			titleNode.textContent = title || str( 'untitledLabel', __( 'Untitled', 'rankkernel' ) );
 		}
@@ -606,7 +617,69 @@
 		} );
 	}
 
+	/**
+	 * Current featured image id from the existing editor integration.
+	 *
+	 * The hidden metabox input reflects the server-confirmed id and is read
+	 * first, so a failed media request cannot leave the preview ahead of the
+	 * saved state. wp.media settings are the fallback. No AJAX or REST
+	 * request is made.
+	 */
+	function currentFeaturedId() {
+		var id = 0;
+		var input = document.getElementById( '_thumbnail_id' );
+
+		if ( input ) {
+			id = parseInt( input.value, 10 ) || 0;
+		} else if ( window.wp && window.wp.media && window.wp.media.view && window.wp.media.view.settings && window.wp.media.view.settings.post ) {
+			id = parseInt( window.wp.media.view.settings.post.featuredImageId, 10 ) || 0;
+		}
+
+		return id > 0 ? id : 0;
+	}
+
+	/**
+	 * Current featured image identity and locally available URL.
+	 *
+	 * A localized URL is used only for the exact id it was built for. A
+	 * replaced image may expose a URL through the existing media model or the
+	 * featured image metabox; otherwise the URL stays empty so the resolver
+	 * falls through instead of showing the previous image.
+	 */
+	function currentFeaturedImage( id ) {
+		if ( id <= 0 ) {
+			return { id: 0, url: '' };
+		}
+
+		if ( defaults.featuredImage && parseInt( defaults.featuredImage.id, 10 ) === id ) {
+			return { id: id, url: String( defaults.featuredImage.url || '' ) };
+		}
+
+		var url = '';
+
+		if ( window.wp && window.wp.media && 'function' === typeof window.wp.media.attachment ) {
+			try {
+				var model = window.wp.media.attachment( id );
+				var json = model && 'function' === typeof model.toJSON ? model.toJSON() : null;
+				var sizes = json && json.sizes ? json.sizes : null;
+				url = ( sizes && sizes.large && sizes.large.url ) || ( json && json.url ) || '';
+			} catch ( error ) {
+				url = '';
+			}
+		}
+
+		if ( '' === url ) {
+			var box = document.getElementById( 'postimagediv' );
+			var image = box ? box.querySelector( 'img' ) : null;
+			url = image ? String( image.getAttribute( 'src' ) || '' ) : '';
+		}
+
+		return { id: id, url: url };
+	}
+
 	function readValues( root ) {
+		var featuredId = currentFeaturedId();
+
 		return {
 			title: fieldValue( root, FIELD_NAMES.title, 'rankkernel-meta-title' ),
 			description: fieldValue( root, FIELD_NAMES.description, 'rankkernel-meta-description' ),
@@ -614,10 +687,14 @@
 			ogTitle: fieldValue( root, FIELD_NAMES.ogTitle, 'rankkernel-meta-og-title' ),
 			ogDescription: fieldValue( root, FIELD_NAMES.ogDescription, 'rankkernel-meta-og-description' ),
 			ogImage: fieldValue( root, FIELD_NAMES.ogImage, 'rankkernel-meta-og-image' ),
+			ogImageId: parseInt( fieldValue( root, FIELD_NAMES.ogImageId, 'rankkernel-meta-og-image-id' ), 10 ) || 0,
 			twTitle: fieldValue( root, FIELD_NAMES.twTitle, 'rankkernel-meta-twitter-title' ),
 			twDescription: fieldValue( root, FIELD_NAMES.twDescription, 'rankkernel-meta-twitter-description' ),
 			twImage: fieldValue( root, FIELD_NAMES.twImage, 'rankkernel-meta-twitter-image' ),
-			twCard: fieldValue( root, FIELD_NAMES.twCard, 'rankkernel-meta-twitter-card' )
+			twImageId: parseInt( fieldValue( root, FIELD_NAMES.twImageId, 'rankkernel-meta-twitter-image-id' ), 10 ) || 0,
+			twCard: fieldValue( root, FIELD_NAMES.twCard, 'rankkernel-meta-twitter-card' ),
+			featuredId: featuredId,
+			featuredImage: currentFeaturedImage( featuredId )
 		};
 	}
 
@@ -812,6 +889,25 @@
 		} );
 	}
 
+	/**
+	 * Follow featured image changes through the existing metabox integration.
+	 *
+	 * WordPress replaces the featured image metabox content and updates the
+	 * hidden id without firing a custom event. One child-list observer covers
+	 * selection, replacement and removal without polling or new requests.
+	 */
+	function initFeaturedImage( schedule ) {
+		var box = document.getElementById( 'postimagediv' );
+
+		if ( box && 'function' === typeof window.MutationObserver ) {
+			var observer = new window.MutationObserver( function () {
+				schedule();
+			} );
+
+			observer.observe( box, { childList: true, subtree: true } );
+		}
+	}
+
 	function initSchema( root ) {
 		var select = byId( root, 'rankkernel-meta-schema-type' );
 		var disabled = byId( root, 'rankkernel-meta-schema-disabled' );
@@ -866,6 +962,7 @@
 		initResets( root, schedule );
 		initDeviceToggle( root );
 		initMedia( root, schedule );
+		initFeaturedImage( schedule );
 		initSchema( root );
 
 		root.addEventListener( 'input', function ( event ) {
@@ -892,19 +989,19 @@
 		refresh( root );
 	}
 
-	// Shared preview helpers for the Gutenberg sidebar. The sidebar calls
-	// these when present and falls back to its own copies otherwise.
-	window.rankkernelMetaEditorPreview = {
-		resolveTokens: resolveTokens,
-		effectiveValue: effectiveValue,
-		measureWidth: measureWidth,
-		counterStatus: counterStatus,
-		statusWord: statusWord,
-		shortUrl: shortUrl,
-		escape: esc,
-		fieldNames: FIELD_NAMES,
-		debounce: debounce
-	};
+	// Shared preview helpers for the Gutenberg sidebar. Merge into the
+	// namespace instead of replacing it so the shared resolver loaded as a
+	// dependency survives when both editor scripts run on the same screen.
+	window.rankkernelMetaEditorPreview = window.rankkernelMetaEditorPreview || {};
+	window.rankkernelMetaEditorPreview.resolveTokens = resolveTokens;
+	window.rankkernelMetaEditorPreview.effectiveValue = effectiveValue;
+	window.rankkernelMetaEditorPreview.measureWidth = measureWidth;
+	window.rankkernelMetaEditorPreview.counterStatus = counterStatus;
+	window.rankkernelMetaEditorPreview.statusWord = statusWord;
+	window.rankkernelMetaEditorPreview.shortUrl = shortUrl;
+	window.rankkernelMetaEditorPreview.escape = esc;
+	window.rankkernelMetaEditorPreview.fieldNames = FIELD_NAMES;
+	window.rankkernelMetaEditorPreview.debounce = debounce;
 
 	document.addEventListener( 'DOMContentLoaded', function () {
 		$all( document, '[data-rankkernel-meta-editor]' ).forEach( initRoot );

@@ -1145,6 +1145,36 @@
 		);
 	}
 
+	/**
+	 * Resolve one network preview through the shared resolver.
+	 *
+	 * The Open Graph view never falls back to a Twitter specific image; the
+	 * Twitter view follows its own attachment and then the resolved OG image.
+	 * The featured image is passed by id only, so a stale localized URL is
+	 * never reused after the editor state changes.
+	 */
+	function resolveSocialPreviewFor( props ) {
+		var og = props.meta.og || {};
+		var tw = props.meta.twitter || {};
+
+		if ( 'function' !== typeof shared.resolveSocialPreview ) {
+			return { ogImage: '', twitterImage: '', card: 'summary' };
+		}
+
+		return shared.resolveSocialPreview(
+			{
+				ogImage: og.image || '',
+				ogImageId: og.image_id || 0,
+				twImage: tw.image || '',
+				twImageId: tw.image_id || 0,
+				twCard: tw.card || '',
+				featuredId: props.featuredMediaId || 0,
+				featuredImage: props.featuredImage || null
+			},
+			defaults
+		);
+	}
+
 	// Social preview card, driven by the active network the caller picks.
 	// Each platform keeps its own chrome: Facebook shows the page source
 	// line above a wide image, title, description and bare host; Twitter
@@ -1152,14 +1182,21 @@
 	// host and description.
 	function SocialPreview( props ) {
 		var titleEff = effectiveValue( props.title, 'title' );
-		var descEff = effectiveValue( props.description, 'description' );
+		var generalDesc = 'function' === typeof shared.resolveSocialDescription
+			? shared.resolveSocialDescription( props.description, String( templates.description || '' ) )
+			: effectiveValue( props.description, 'description' ).text;
 		var isTwitter = 'twitter' === props.network;
-		var primary = isTwitter ? props.meta.twitter : props.meta.og;
-		var fallback = isTwitter ? props.meta.og : props.meta.twitter;
-		var title = ! isEmpty( primary.title ) ? primary.title : ( ! isEmpty( fallback.title ) ? fallback.title : titleEff.text );
-		var desc = ! isEmpty( primary.description ) ? primary.description : ( ! isEmpty( fallback.description ) ? fallback.description : descEff.text );
-		var image = ! isEmpty( primary.image ) ? primary.image : ( ! isEmpty( fallback.image ) ? fallback.image : String( defaults.ogImage || '' ) );
-		var card = 'summary' === props.meta.twitter.card ? 'summary' : 'summary_large_image';
+		var og = props.meta.og || {};
+		var tw = props.meta.twitter || {};
+		var title = isTwitter
+			? ( ! isEmpty( tw.title ) ? tw.title : ( ! isEmpty( og.title ) ? og.title : titleEff.text ) )
+			: ( ! isEmpty( og.title ) ? og.title : titleEff.text );
+		var desc = isTwitter
+			? ( ! isEmpty( tw.description ) ? tw.description : ( ! isEmpty( og.description ) ? og.description : generalDesc ) )
+			: ( ! isEmpty( og.description ) ? og.description : generalDesc );
+		var preview = resolveSocialPreviewFor( props );
+		var image = isTwitter ? preview.twitterImage : preview.ogImage;
+		var card = isTwitter ? preview.card : 'summary_large_image';
 		var compact = isTwitter && 'summary' === card;
 		var site = cfg.siteName || cfg.siteUrl || '';
 		var host = hostOnly( props.url || cfg.permalink || cfg.homeUrl || '' );
@@ -2151,6 +2188,64 @@
 			}
 			return '';
 		}, [] );
+		var featuredMediaId = useSelect( function ( select ) {
+			var editor = null;
+
+			try {
+				editor = select( 'core/editor' );
+			} catch ( e ) {
+				return 0;
+			}
+
+			try {
+				if ( editor && editor.getEditedPostAttribute ) {
+					return parseInt( editor.getEditedPostAttribute( 'featured_media' ), 10 ) || 0;
+				}
+			} catch ( e ) {
+				logStoreFailure( 'the featured image', e );
+				markStoreUnreadable();
+				return 0;
+			}
+			return 0;
+		}, [] );
+		var featuredImageUrl = useSelect( function ( select ) {
+			if ( ! featuredMediaId ) {
+				return '';
+			}
+
+			var core = null;
+
+			try {
+				core = select( 'core' );
+			} catch ( e ) {
+				return '';
+			}
+
+			if ( ! core || ! core.hasStartedResolution || ! core.hasFinishedResolution || ! core.getEntityRecord ) {
+				return '';
+			}
+
+			var args = [ 'postType', 'attachment', featuredMediaId, { context: 'view' } ];
+
+			try {
+				if ( ! core.hasStartedResolution( 'getEntityRecord', args ) || ! core.hasFinishedResolution( 'getEntityRecord', args ) ) {
+					return '';
+				}
+
+				var record = core.getEntityRecord( 'postType', 'attachment', featuredMediaId, { context: 'view' } );
+
+				if ( ! record || parseInt( record.id, 10 ) !== featuredMediaId ) {
+					return '';
+				}
+
+				var sizes = record.media_details && record.media_details.sizes ? record.media_details.sizes : null;
+				var url = ( sizes && sizes.large && sizes.large.source_url ) || record.source_url || '';
+
+				return 'string' === typeof url ? url : '';
+			} catch ( e ) {
+				return '';
+			}
+		}, [ featuredMediaId ] );
 		var dispatchers = useDispatch( 'core/editor' ) || {};
 		var editPost = dispatchers.editPost || null;
 		var meta = withMeta( stored );
@@ -2557,6 +2652,24 @@
 			);
 		}
 
+		// Merge the local drafts into the social preview state so typing in
+		// the title, description or card controls is reflected before the
+		// debounced store write lands. Image fields are written directly by
+		// the media picker, so display() returns their stored value.
+		function socialPreviewMeta() {
+			var next = withMeta( meta );
+
+			next.og.title = display( 'og.title', meta.og.title );
+			next.og.description = display( 'og.description', meta.og.description );
+			next.og.image = display( 'og.image', meta.og.image );
+			next.twitter.title = display( 'twitter.title', meta.twitter.title );
+			next.twitter.description = display( 'twitter.description', meta.twitter.description );
+			next.twitter.image = display( 'twitter.image', meta.twitter.image );
+			next.twitter.card = display( 'twitter.card', meta.twitter.card );
+
+			return next;
+		}
+
 		function socialImageRow( group, label ) {
 			var current = meta[ group ] || { image: '', image_id: 0 };
 			var mediaAvailable = Boolean( window.wp && window.wp.media );
@@ -2612,7 +2725,8 @@
 						onClick: function () { setSocialNetwork( 'twitter' ); }
 					}, __( 'Twitter', 'rankkernel' ) )
 				),
-				el( SocialPreview, { meta: meta, title: titleValue, description: descValue, network: socialNetwork } ),
+				el( SocialPreview, { meta: socialPreviewMeta(), title: titleValue, description: descValue, network: socialNetwork, featuredMediaId: featuredMediaId, featuredImage: { id: featuredMediaId, url: featuredImageUrl } } ),
+				el( 'p', { className: 'description rk-social-preview-note' }, __( 'This preview follows the frontend image fallback: network image, Open Graph image, featured image, then the sitewide default. Twitter card type follows image availability and does not change your saved preference.', 'rankkernel' ) ),
 				socialImageRow( group, groupLabel + ' ' + __( 'image', 'rankkernel' ) ),
 				metaField( {
 					id: 'rk-social-title',
@@ -3136,12 +3250,12 @@
 							onClick: function () { setSocialNetwork( 'twitter' ); }
 						}, __( 'Twitter', 'rankkernel' ) )
 					),
-					el( SocialPreview, { meta: meta, title: titleValue, description: descValue, network: socialNetwork } )
+					el( SocialPreview, { meta: socialPreviewMeta(), title: titleValue, description: descValue, network: socialNetwork, featuredMediaId: featuredMediaId, featuredImage: { id: featuredMediaId, url: featuredImageUrl } } )
 				),
 				el(
 					'div',
 					{ className: 'rk-panel-block' },
-					el( 'p', { className: 'description rk-social-fallback-note' }, __( 'The preview falls back to the network value, then to the general title and description, then to the featured image.', 'rankkernel' ) )
+					el( 'p', { className: 'description rk-social-fallback-note' }, __( 'Images fall back through the network value, the Open Graph image, the featured image and the sitewide default. Twitter card type follows image availability and does not change your saved preference.', 'rankkernel' ) )
 				)
 			);
 		}
