@@ -981,6 +981,13 @@
 						setQuery( '' );
 						setActiveIndex( 0 );
 						setOpen( true );
+					},
+					onKeyDown: function ( event ) {
+						if ( open && 'Escape' === event.key ) {
+							event.preventDefault();
+							event.stopPropagation();
+							closeAndRefocus();
+						}
 					}
 				},
 				el( 'span', { className: 'dashicons dashicons-plus-alt', 'aria-hidden': 'true' } ),
@@ -1571,19 +1578,35 @@
 			}
 		}
 
+		function focusModalTab( id ) {
+			try {
+				var node = document.getElementById( 'rk-modal-tab-' + id );
+				if ( node && node.focus ) {
+					node.focus();
+				}
+			} catch ( e ) {
+				// Focus is best effort; the active tab state still updates.
+			}
+		}
+
+		function selectModalTab( id ) {
+			setActiveModalTab( id );
+			focusModalTab( id );
+		}
+
 		function onModalTabKey( event, index ) {
 			if ( 'ArrowRight' === event.key || 'ArrowDown' === event.key ) {
 				event.preventDefault();
-				setActiveModalTab( modalTabs[ ( index + 1 ) % modalTabs.length ].id );
+				selectModalTab( modalTabs[ ( index + 1 ) % modalTabs.length ].id );
 			} else if ( 'ArrowLeft' === event.key || 'ArrowUp' === event.key ) {
 				event.preventDefault();
-				setActiveModalTab( modalTabs[ ( index - 1 + modalTabs.length ) % modalTabs.length ].id );
+				selectModalTab( modalTabs[ ( index - 1 + modalTabs.length ) % modalTabs.length ].id );
 			} else if ( 'Home' === event.key ) {
 				event.preventDefault();
-				setActiveModalTab( modalTabs[ 0 ].id );
+				selectModalTab( modalTabs[ 0 ].id );
 			} else if ( 'End' === event.key ) {
 				event.preventDefault();
-				setActiveModalTab( modalTabs[ modalTabs.length - 1 ].id );
+				selectModalTab( modalTabs[ modalTabs.length - 1 ].id );
 			}
 		}
 
@@ -1633,7 +1656,7 @@
 						id: 'rk-modal-tab-' + tab.id,
 						'data-rk-tab': tab.id,
 						'aria-selected': selected ? 'true' : 'false',
-						'aria-controls': 'rk-modal-panel-' + tab.id,
+						'aria-controls': selected ? 'rk-modal-panel-' + tab.id : undefined,
 						'aria-label': tab.label,
 						title: selected ? undefined : tab.label,
 						tabIndex: selected ? 0 : -1,
@@ -1642,14 +1665,13 @@
 						onKeyDown: function ( event ) { onModalTabKey( event, index ); }
 					},
 					el( 'span', { className: 'rk-icon rk-modal-tab-icon', 'aria-hidden': 'true' }, tab.icon ),
-					selected ? el( 'span', { className: 'rk-modal-tab-label', 'aria-hidden': 'true' }, tab.label ) : null
+					el( 'span', { className: 'rk-modal-tab-label', 'aria-hidden': 'true' }, tab.label )
 				);
 			} )
 		);
 
-		// The modal autosaves: there is no save or dismiss action, so every
-		// panel ends with the same strip naming the write path and how to
-		// leave. The strip is informational only and owns no state.
+		// Every panel ends with the same strip naming the write path and how
+		// to leave. The strip is informational only and owns no state.
 		function autosaveNote( message ) {
 			return el(
 				'div',
@@ -1694,7 +1716,7 @@
 				),
 				props.titleField,
 				props.descField,
-				autosaveNote( __( 'Every keystroke writes directly to post draft', 'rankkernel' ) )
+				autosaveNote( __( 'Changes are applied to the editor. Save or update your post to publish them.', 'rankkernel' ) )
 			);
 		} else {
 			modalContent = el(
@@ -1702,7 +1724,7 @@
 				{ className: 'rk-modal-tab-panel rk-modal-panel-social', role: 'tabpanel', id: 'rk-modal-panel-social', 'aria-labelledby': 'rk-modal-tab-social', tabIndex: 0 },
 				el( 'h3', { className: 'rk-modal-social-heading', id: 'rk-modal-social-heading' }, __( 'Social Preview', 'rankkernel' ) ),
 				props.socialContent,
-				autosaveNote( __( 'Live sync active • Facebook & Twitter tags update instantly', 'rankkernel' ) )
+				autosaveNote( __( 'Changes are applied to the editor. Save or update your post to publish them.', 'rankkernel' ) )
 			);
 		}
 
@@ -2577,10 +2599,10 @@
 				status = 'over';
 			}
 			var invalid = '' !== error;
+			var helpId = opts.help ? inputId + '-help' : '';
 			var controlProps = {
 				id: inputId,
-				label: opts.label,
-				hideLabelFromVision: true,
+				'aria-describedby': helpId || undefined,
 				value: loading ? '' : value,
 				disabled: disabled || loading,
 				placeholder: eff && eff.inherited ? eff.text : ( opts.placeholder || '' ),
@@ -2615,7 +2637,7 @@
 				el( Control, controlProps ),
 				invalid ? el( 'p', { className: 'rk-error', role: 'alert' }, error ) : null,
 				( '' !== warning && ! invalid ) ? el( 'p', { className: 'rk-warn', role: 'status' }, warning ) : null,
-				opts.help ? el( 'p', { className: 'description' }, opts.help ) : null,
+				opts.help ? el( 'p', { className: 'description', id: helpId }, opts.help ) : null,
 				loading ? el( 'p', { className: 'description', role: 'status' }, __( 'Loading…', 'rankkernel' ) ) : null,
 				limit > 0 ? el( FieldMeter, { text: counterText, limit: limit } ) : null,
 				el(

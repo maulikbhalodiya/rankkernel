@@ -22,19 +22,21 @@
 	border: 1px solid var(--rk-color-border);
 	border-radius: var(--rk-radius-lg);
 	box-sizing: border-box;
+	margin-inline: auto;
 	max-width: 640px;
 	width: 640px;
 }
 
 .rk-preview-modal .components-modal__content {
-	padding: var(--rk-space-5);
+	margin-top: calc(var(--rk-space-5) + 28px + var(--rk-space-3));
+	padding: 0 var(--rk-space-5) var(--rk-space-5);
 }
 
 .rk-preview-modal .components-modal__header {
 	border-bottom: 0;
 	box-sizing: border-box;
 	height: auto;
-	padding: 0;
+	padding: var(--rk-space-5) var(--rk-space-5) var(--rk-space-3);
 }
 
 .rk-preview-modal .components-modal__header-heading {
@@ -53,6 +55,7 @@
 	display: inline-flex;
 	height: 28px;
 	justify-content: center;
+	left: 0;
 	min-height: 28px;
 	min-width: 28px;
 	padding: 0;
@@ -157,6 +160,7 @@ display: contents and their children join the grid. */
 	align-items: center;
 	column-gap: var(--rk-space-2);
 	display: grid;
+	grid-auto-flow: row dense;
 	grid-template-columns: minmax(0, 1fr) auto auto;
 	row-gap: var(--rk-space-1);
 }
@@ -451,6 +455,17 @@ contents boundary. */
 	height: 14px;
 	line-height: 14px;
 	width: 14px;
+}
+
+.rk-preview-modal .rk-meta-field:not(.rk-image-field) .rk-field-reset,
+.rk-preview-modal .rk-meta-field:not(.rk-image-field) .rk-token-toggle {
+	align-self: center;
+	display: inline-flex;
+	height: 24px;
+	line-height: 1.5;
+	margin: 0;
+	min-height: 24px;
+	padding: 0 var(--rk-space-2);
 }
 
 /* Token picker: opens inline under the field, never over the content. */
@@ -1113,13 +1128,31 @@ flattens its surface back to the spec: subtle panel in both states, one
 /* Small screens                                                       */
 /* ------------------------------------------------------------------ */
 
-@media screen and (max-width: 782px) {
+@media screen and (max-width: 700px) {
 	.rk-preview-modal {
-		max-width: 100%;
-		width: calc(100% - 24px);
+		max-height: calc(100vh - 32px);
+		max-width: calc(100% - 24px);
+		width: 640px;
+	}
+
+	.rk-preview-modal .components-modal__header {
+		padding: var(--rk-space-4) var(--rk-space-4) var(--rk-space-3);
 	}
 
 	.rk-preview-modal .components-modal__content {
-		padding: var(--rk-space-4);
+		margin-top: calc(var(--rk-space-4) + 28px + var(--rk-space-3));
+		padding: 0 var(--rk-space-4) var(--rk-space-4);
 	}
+}
+
+/* Keep the keyboard ring above active-state shadows. */
+.rk-preview-modal .components-modal__header .components-button:focus,
+.rk-preview-modal .rk-meta-serp-tools .button:focus,
+.rk-preview-modal .rk-social-switch .button:focus,
+.rk-preview-modal .rk-field-actions .button:focus,
+.rk-preview-modal .rk-token-toggle:focus,
+.rk-preview-modal .rk-field-reset:focus {
+	box-shadow: 0 0 0 2px var(--rk-color-surface), 0 0 0 4px var(--rk-color-primary);
+	outline: 2px solid transparent;
+	outline-offset: 1px;
 }
