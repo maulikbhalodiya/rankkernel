@@ -2536,7 +2536,7 @@
 			if ( ! requireStore() ) {
 				return;
 			}
-			var next = withMeta( meta );
+			var next = currentMeta();
 			next.schema = nextSchema;
 			writeMeta( next );
 		}
@@ -2770,7 +2770,7 @@
 					if ( ! editPost ) {
 						return;
 					}
-					var next = withMeta( meta );
+					var next = currentMeta();
 					next[ group ].image = src;
 					next[ group ].image_id = id;
 					writeMeta( next );
@@ -2779,7 +2779,7 @@
 					if ( ! editPost ) {
 						return;
 					}
-					var next = withMeta( meta );
+					var next = currentMeta();
 					next[ group ].image = '';
 					next[ group ].image_id = 0;
 					writeMeta( next );
@@ -2855,7 +2855,7 @@
 								if ( ! editPost ) {
 									return;
 								}
-								var updated = withMeta( meta );
+								var updated = currentMeta();
 								updated.twitter.card = next;
 								writeMeta( updated );
 							}
@@ -2966,7 +2966,7 @@
 							if ( ! editPost ) {
 								return;
 							}
-							var updated = withMeta( meta );
+							var updated = currentMeta();
 							updated.robots.index = 'index' === next;
 							writeMeta( updated );
 						}
@@ -2988,7 +2988,7 @@
 							if ( ! editPost ) {
 								return;
 							}
-							var updated = withMeta( meta );
+							var updated = currentMeta();
 							updated.robots.follow = 'follow' === next;
 							writeMeta( updated );
 						}
@@ -3008,7 +3008,7 @@
 								if ( ! editPost ) {
 									return;
 								}
-								var updated = withMeta( meta );
+								var updated = currentMeta();
 								updated.robots.noarchive = true === next;
 								writeMeta( updated );
 							}
@@ -3021,7 +3021,7 @@
 								if ( ! editPost ) {
 									return;
 								}
-								var updated = withMeta( meta );
+								var updated = currentMeta();
 								updated.robots.nosnippet = true === next;
 								writeMeta( updated );
 							}
@@ -3034,7 +3034,7 @@
 								if ( ! editPost ) {
 									return;
 								}
-								var updated = withMeta( meta );
+								var updated = currentMeta();
 								updated.robots.noimageindex = true === next;
 								writeMeta( updated );
 							}
@@ -3059,7 +3059,7 @@
 							if ( ! editPost ) {
 								return;
 							}
-							var updated = withMeta( meta );
+							var updated = currentMeta();
 							updated.robots.max_image_preview = next;
 							writeMeta( updated );
 						}

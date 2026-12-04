@@ -273,6 +273,48 @@ test( 'currentMeta falls back to the render snapshot when the store is unavailab
 	assert.equal( sandbox.result().twitter.title, 'Render fallback' );
 } );
 
+test( 'schema writes merge over the latest store metadata', () => {
+	const code = source();
+	const prelude = [ 'defaultMeta', 'strOrEmpty', 'withMeta', 'currentMeta', 'saveSchema' ]
+		.map( ( name ) => functionSource( code, name ) )
+		.join( '\n\n' );
+	const stale = initialMeta();
+	stale.title = 'Stale title';
+	const store = initialMeta();
+	store.title = 'Latest title';
+	const sandbox = {
+		META_KEY: '_rankkernel_meta_data',
+		meta: stale,
+		window: {
+			wp: {
+				data: {
+					select() {
+						return {
+							getEditedPostAttribute() {
+								return { _rankkernel_meta_data: store };
+							}
+						};
+					}
+				}
+			}
+		},
+		requireStore() {
+			return true;
+		},
+		writeMeta( next ) {
+			Object.keys( next ).forEach( ( key ) => {
+				store[ key ] = clone( next[ key ] );
+			} );
+		}
+	};
+
+	vm.runInNewContext( prelude + '\nresult = saveSchema;', sandbox );
+	sandbox.result( { type: 'Article' } );
+
+	assert.equal( store.title, 'Latest title', 'the async schema write must preserve the latest title' );
+	assert.deepEqual( store.schema, { type: 'Article' } );
+} );
+
 test( 'flushing pending drafts writes every path once and clears its timer', () => {
 	const code = source();
 	const prelude = functionSource( code, 'flushPending' );
