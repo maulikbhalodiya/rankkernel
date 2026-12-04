@@ -4,7 +4,7 @@ Tags: seo, meta tags, xml sitemap, schema, redirects
 Requires at least: 6.5
 Tested up to: 7.1
 Requires PHP: 8.2
-Stable tag: 0.1.1
+Stable tag: 0.1.2
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -128,6 +128,15 @@ Uninstalling the plugin removes the plugin's own log tables and its transients. 
 
 == Changelog ==
 
+= 0.1.2 =
+* Fixed block-editor metadata updates that could overwrite another field edited in quick succession.
+* Social previews in the Classic Editor and block editor now follow the same image and card fallbacks as the frontend, including attachment identity and the sitewide default image.
+* Improved the snippet editor layout, tab labels, keyboard navigation and focus visibility, and corrected field label and help-text associations.
+* Article schema author references now resolve correctly when the corresponding author entity is unavailable.
+* Social image attachment validation prevents mismatched image dimensions and alt text.
+* Hardened redirect CSV exports against spreadsheet formula triggers; spreadsheet application behavior remains application-dependent.
+* Improved WordPress.org listing content and expanded automated regression coverage.
+
 = 0.1.1 =
 * Sitemap generation primes image attachment caches, reducing repeated database lookups for posts with images.
 * Taxonomy sitemap modification dates now match the set they describe, and all sitemap dates are emitted consistently as UTC instants.
@@ -145,6 +154,9 @@ Uninstalling the plugin removes the plugin's own log tables and its transients. 
 * Initial release: metadata engine, XML sitemaps, schema, breadcrumbs, redirects, 404 monitor, importer, robots, IndexNow, REST API, migrations, uninstall purge, plus bootstrap, ModuleManager and SettingsStore.
 
 == Upgrade Notice ==
+
+= 0.1.2 =
+Maintenance update for block-editor metadata reliability, social previews, snippet editor accessibility, schema author references, social image validation and redirect CSV export safety. No database migration is required.
 
 = 0.1.1 =
 Maintenance and reliability update for sitemaps, redirects, metadata, content analysis and monitoring. Includes CSV export formula protection and a safer database downgrade warning. No database migration is required.
