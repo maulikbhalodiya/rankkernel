@@ -44,7 +44,7 @@
  * @var array<int, array{value: string, label: string}> $maxImagePreviewOptions Max image preview option rows.
  * @var string $previewUrl               Permalink used by the SERP preview shell.
  * @var string $previewSiteName          Site name used by the SERP preview shell.
- * @var string $defaultOgImage           Default Open Graph image used by the social preview card.
+ * @var array<string, mixed> $socialPreview Resolved Twitter/X card preview and identity data.
  * @var string $schemaPostType           Current post type slug for the schema automatic note.
  * @var bool   $schemaDisabled           Whether schema output is disabled for this post.
  * @var string $schemaSelected           Selected schema type, empty for automatic.
@@ -78,12 +78,13 @@ $ogTitle            = isset( $og['title'] ) ? (string) $og['title'] : '';
 $ogDescription      = isset( $og['description'] ) ? (string) $og['description'] : '';
 $canonicalValue     = $canonical;
 
-// Social unfurl card state. Social fields win, then the Twitter values,
-// then the General effective values, then the inherited default image.
-$socialTitle       = '' !== trim( $ogTitle ) ? $ogTitle : ( '' !== trim( $twitterTitle ) ? $twitterTitle : $effectiveTitle );
-$socialDescription = '' !== trim( $ogDescription ) ? $ogDescription : ( '' !== trim( $twitterDescription ) ? $twitterDescription : $effectiveDescription );
-$socialImage       = '' !== trim( $ogImageUrl ) ? $ogImageUrl : ( '' !== trim( $twitterImageUrl ) ? $twitterImageUrl : $defaultOgImage );
-$socialCard        = 'summary' === $twitterCard ? 'summary' : 'summary_large_image';
+// Social unfurl card state, resolved by MetadataBox through the same chains
+// the frontend uses. The preview is explicitly the Twitter/X card, so its
+// image, title, description and card label all describe one network.
+$socialTitle       = (string) $socialPreview['title'];
+$socialDescription = (string) $socialPreview['description'];
+$socialImage       = (string) $socialPreview['twitterImage'];
+$socialCard        = (string) $socialPreview['card'];
 $socialCardLabel   = 'summary' === $socialCard ? __( 'Small image card', 'rankkernel' ) : __( 'Large image card', 'rankkernel' );
 
 if ( $schemaDisabled ) {
@@ -397,8 +398,8 @@ if ( $schemaDisabled ) {
 		</details>
 
 		<section class="rk-classic-card" aria-labelledby="rankkernel-meta-social-heading">
-			<h3 id="rankkernel-meta-social-heading"><?php echo esc_html__( 'Social preview', 'rankkernel' ); ?></h3>
-			<div class="rankkernel-meta-social" data-rk-social="1" data-rk-card="<?php echo esc_attr( $socialCard ); ?>" aria-label="<?php echo esc_attr( __( 'Social unfurl preview', 'rankkernel' ) ); ?>">
+			<h3 id="rankkernel-meta-social-heading"><?php echo esc_html__( 'Twitter/X card preview', 'rankkernel' ); ?></h3>
+			<div class="rankkernel-meta-social" data-rk-social="1" data-rk-card="<?php echo esc_attr( $socialCard ); ?>" aria-label="<?php echo esc_attr( __( 'Twitter/X card preview', 'rankkernel' ) ); ?>">
 				<img class="rankkernel-meta-social-image" data-rk-social-image="1" src="<?php echo esc_url( $socialImage ); ?>" alt=""<?php echo '' === $socialImage ? ' hidden' : ''; ?> />
 				<div class="rankkernel-meta-social-body">
 					<span class="rankkernel-meta-social-site" data-rk-social-site="1"><?php echo esc_html( $previewSiteName ); ?></span>
@@ -407,7 +408,7 @@ if ( $schemaDisabled ) {
 					<span class="rankkernel-meta-social-card" data-rk-social-card="1"><?php echo esc_html( $socialCardLabel ); ?></span>
 				</div>
 			</div>
-			<p class="description"><?php echo esc_html__( 'Blank social fields fall back to the General values.', 'rankkernel' ); ?></p>
+			<p class="description"><?php echo esc_html__( 'Blank social fields fall back to the General values. Images then fall back to the featured image, then the sitewide default. Card type follows image availability and does not change your saved card preference.', 'rankkernel' ); ?></p>
 		</section>
 	</div>
 </div>

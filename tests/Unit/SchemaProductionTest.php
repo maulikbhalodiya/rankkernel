@@ -1186,4 +1186,71 @@ final class SchemaProductionTest extends TestCase {
 			$this->assertFalse( SchemaTypes::isComplete( $type, $withoutHeadline ), $type . ' must need a headline' );
 		}
 	}
+
+	/**
+	 * Find one graph node by concrete @type, ignoring companion types.
+	 *
+	 * @param array<int, array<string, mixed>> $graph Graph nodes.
+	 * @param string                           $type  Concrete type.
+	 * @return array<string, mixed>|null The node or null.
+	 */
+	private function nodeByType( array $graph, string $type ): ?array {
+		foreach ( $graph as $node ) {
+			$nodeType = $node['@type'] ?? '';
+
+			if ( $nodeType === $type ) {
+				return $node;
+			}
+		}
+
+		return null;
+	}
+
+	/**
+	 * Test a suppressed Person with an external author URL drops the Article author.
+	 *
+	 * A compound external author id survives graph normalization because
+	 * external references are never pruned. When no Person node is emitted
+	 * for the post, the Article must not carry that dangling reference.
+	 */
+	public function test_article_omits_author_when_person_suppressed_and_external_url(): void {
+		Functions\when( 'get_post_field' )->alias(
+			static fn ( string $field, int $id ): string => 'post_author' === $field ? '7' : '' // phpcs:ignore Generic.CodeAnalysis.UnusedFunctionParameter.FoundAfterLastUsed -- stub mirrors the WordPress get_post_field signature.
+		);
+		Functions\when( 'get_author_posts_url' )->justReturn( 'https://external.example/author/jane/' );
+		Functions\when( 'get_the_author_meta' )->justReturn( '' );
+
+		$ctx     = $this->schemaContext( [] );
+		$graph   = $this->fullGraph( $ctx );
+		$article = $this->nodeByType( $graph, 'BlogPosting' );
+
+		$this->assertIsArray( $article );
+		$this->assertArrayNotHasKey( 'author', $article );
+		$this->assertNull( $this->nodeByType( $graph, 'Person' ), 'no Person node should be emitted without a name' );
+	}
+
+	/**
+	 * Test a valid external author reference survives with a Person node.
+	 *
+	 * An external author url is legitimate when the Person node is built.
+	 * The Article must keep the reference and the Person must carry the
+	 * same @id so the graph stays internally consistent.
+	 */
+	public function test_article_keeps_valid_external_author_with_person_node(): void {
+		Functions\when( 'get_post_field' )->alias(
+			static fn ( string $field, int $id ): string => 'post_author' === $field ? '7' : '' // phpcs:ignore Generic.CodeAnalysis.UnusedFunctionParameter.FoundAfterLastUsed -- stub mirrors the WordPress get_post_field signature.
+		);
+		Functions\when( 'get_author_posts_url' )->justReturn( 'https://external.example/author/jane/' );
+		Functions\when( 'get_the_author_meta' )->justReturn( 'Jane Doe' );
+
+		$ctx     = $this->schemaContext( [] );
+		$graph   = $this->fullGraph( $ctx );
+		$article = $this->nodeByType( $graph, 'BlogPosting' );
+		$person  = $this->nodeByType( $graph, 'Person' );
+
+		$this->assertIsArray( $article );
+		$this->assertIsArray( $person, 'a named external author must produce a Person node' );
+		$this->assertSame( 'https://external.example/author/jane/#author', $person['@id'] );
+		$this->assertSame( $person['@id'], $article['author']['@id'] );
+	}
 }

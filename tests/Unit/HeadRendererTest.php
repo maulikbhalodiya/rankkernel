@@ -1171,6 +1171,7 @@ final class HeadRendererTest extends TestCase {
 			]
 		);
 
+		Functions\when( 'wp_get_attachment_url' )->justReturn( 'https://example.com/default.jpg' );
 		Functions\when( 'get_post_meta' )->justReturn( 'Default image alt' );
 		Functions\when( 'wp_get_attachment_image_src' )->justReturn( [ 'https://example.com/default.jpg', 1200, 630 ] );
 
@@ -1804,6 +1805,7 @@ final class HeadRendererTest extends TestCase {
 			static fn ( string $field, int $id ): mixed => 'post_author' === $field && 1 === $id ? 7 : ''
 		);
 		Functions\when( 'get_user_meta' )->justReturn( '@author' );
+		Functions\when( 'wp_get_attachment_url' )->justReturn( 'https://example.com/default.jpg' );
 		Functions\when( 'wp_get_attachment_image_url' )->justReturn( 'https://example.com/attachment.jpg' );
 		Functions\when( 'wp_get_attachment_image_src' )->justReturn( [ 'https://example.com/attachment.jpg', 1200, 630 ] );
 		Functions\when( 'get_author_posts_url' )->justReturn( 'https://example.com/author/jane/' );
@@ -2259,6 +2261,7 @@ final class HeadRendererTest extends TestCase {
 			]
 		);
 
+		Functions\when( 'wp_get_attachment_url' )->justReturn( 'https://example.com/default.jpg' );
 		Functions\when( 'wp_get_attachment_image_src' )->justReturn( [ 'https://example.com/default.jpg', 1200, 630 ] );
 		Functions\when( 'get_post_meta' )->alias(
 			static function ( int $id, string $key, bool $single ): mixed {
@@ -2468,6 +2471,8 @@ final class HeadRendererTest extends TestCase {
 				'social_default_image_id' => 91,
 			]
 		);
+
+		Functions\when( 'wp_get_attachment_url' )->justReturn( 'https://example.com/default.jpg' );
 
 		$this->assertSame( 91, $ctx->ogImageAttachmentId() );
 
@@ -3574,5 +3579,96 @@ final class HeadRendererTest extends TestCase {
 
 		$this->assertSame( 2, $ctx->paged() );
 		$this->assertHeadUrlsAgree( $this->renderHead( $ctx, $settings ), 'https://example.com/category/page/2/' );
+	}
+
+	/**
+	 * RK-P2-16 exact reproducer: mismatched default id must not emit metadata
+	 * from the wrong attachment while og:image keeps the configured URL.
+	 */
+	public function test_rkp216_mismatched_default_id_emits_no_wrong_metadata(): void {
+		[ $ctx, $settings ] = $this->makeContext(
+			'archive',
+			9,
+			[],
+			[
+				'social_default_image'    => 'https://example.com/configured.jpg',
+				'social_default_image_id' => 91,
+			]
+		);
+
+		Functions\when( 'wp_get_attachment_url' )->justReturn( 'https://example.com/other.jpg' );
+		Functions\when( 'wp_get_attachment_image_url' )->justReturn( 'https://example.com/other-large.jpg' );
+		Functions\when( 'get_post_meta' )->justReturn( 'Wrong attachment alt' );
+		Functions\when( 'wp_get_attachment_image_src' )->justReturn( [ 'https://example.com/other.jpg', 1200, 630 ] );
+
+		$out = $this->renderHead( $ctx, $settings );
+
+		$this->assertStringContainsString( 'property="og:image" content="https://example.com/configured.jpg"', $out );
+		$this->assertStringNotContainsString( 'property="og:image:width"', $out );
+		$this->assertStringNotContainsString( 'property="og:image:height"', $out );
+		$this->assertStringNotContainsString( 'property="og:image:alt"', $out );
+	}
+
+	/**
+	 * RK-P2-16: a full-size URL match must use full-size dimensions, never
+	 * the dimensions of a different-size rendition.
+	 */
+	public function test_rkp216_full_size_match_uses_full_dimensions(): void {
+		[ $ctx, $settings ] = $this->makeContext(
+			'archive',
+			9,
+			[],
+			[
+				'social_default_image'    => 'https://example.com/default.jpg',
+				'social_default_image_id' => 42,
+			]
+		);
+
+		Functions\when( 'wp_get_attachment_url' )->justReturn( 'https://example.com/default.jpg' );
+		Functions\when( 'wp_get_attachment_image_url' )->justReturn( '' );
+		Functions\when( 'wp_get_attachment_image_src' )->alias(
+			static fn ( int $id, string $size ): array => 'full' === $size
+				? [ 'https://example.com/default.jpg', 1600, 900 ]
+				: [ 'https://example.com/default-large.jpg', 1024, 576 ]
+		);
+
+		$out = $this->renderHead( $ctx, $settings );
+
+		$this->assertStringContainsString( 'property="og:image:width" content="1600"', $out );
+		$this->assertStringContainsString( 'property="og:image:height" content="900"', $out );
+		$this->assertStringNotContainsString( 'content="1024"', $out );
+	}
+
+	/**
+	 * RK-P2-16: a large-rendition URL match uses large dimensions.
+	 */
+	public function test_rkp216_large_match_uses_large_dimensions(): void {
+		[ $ctx, $settings ] = $this->makeContext(
+			'archive',
+			9,
+			[],
+			[
+				'social_default_image'    => 'https://example.com/default-large.jpg',
+				'social_default_image_id' => 42,
+			]
+		);
+
+		Functions\when( 'wp_get_attachment_url' )->justReturn( 'https://example.com/default.jpg' );
+		Functions\when( 'wp_get_attachment_image_url' )->alias(
+			static fn ( int $id, string $size ): string => 'large' === $size
+				? 'https://example.com/default-large.jpg'
+				: 'https://example.com/default.jpg'
+		);
+		Functions\when( 'wp_get_attachment_image_src' )->alias(
+			static fn ( int $id, string $size ): array => 'large' === $size
+				? [ 'https://example.com/default-large.jpg', 1024, 576 ]
+				: [ 'https://example.com/default.jpg', 1600, 900 ]
+		);
+
+		$out = $this->renderHead( $ctx, $settings );
+
+		$this->assertStringContainsString( 'property="og:image:width" content="1024"', $out );
+		$this->assertStringContainsString( 'property="og:image:height" content="576"', $out );
+		$this->assertStringNotContainsString( 'content="1600"', $out );
 	}
 }

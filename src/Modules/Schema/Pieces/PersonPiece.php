@@ -82,6 +82,48 @@ final class PersonPiece implements PieceInterface {
 	 * @return array<string, mixed>
 	 */
 	public function build( Context $ctx ): array {
+		$data = $this->authorData( $ctx );
+
+		if ( [] === $data ) {
+			return [];
+		}
+
+		$node = [
+			'@type' => 'Person',
+			'@id'   => $data['id'],
+			'name'  => $data['name'],
+		];
+
+		if ( '' !== $data['url'] ) {
+			$node['url'] = $data['url'];
+		}
+
+		return $node;
+	}
+
+	/**
+	 * The author node @id this piece would build, empty when none is emitted.
+	 *
+	 * Other pieces use this to avoid referencing an author that has no
+	 * matching Person node. External ids are returned as is, they are not
+	 * treated as invalid merely because they point off site.
+	 *
+	 * @param Context $ctx Request context.
+	 * @return string The Person node @id or empty string.
+	 */
+	public function authorNodeId( Context $ctx ): string {
+		$data = $this->authorData( $ctx );
+
+		return $data['id'] ?? '';
+	}
+
+	/**
+	 * Resolve validated author node fields for one context.
+	 *
+	 * @param Context $ctx Request context.
+	 * @return array{id: string, name: string, url: string}|array{} Fields, empty when no node is valid.
+	 */
+	private function authorData( Context $ctx ): array {
 		$authorId = $this->authorId( $ctx );
 
 		if ( $authorId <= 0 ) {
@@ -103,6 +145,10 @@ final class PersonPiece implements PieceInterface {
 			}
 		}
 
+		if ( '' === $name ) {
+			return [];
+		}
+
 		$url = '';
 
 		if ( function_exists( 'get_author_posts_url' ) ) {
@@ -119,21 +165,11 @@ final class PersonPiece implements PieceInterface {
 			return [];
 		}
 
-		if ( '' === $name ) {
-			return [];
-		}
-
-		$node = [
-			'@type' => 'Person',
-			'@id'   => $id,
-			'name'  => $name,
+		return [
+			'id'   => $id,
+			'name' => $name,
+			'url'  => $url,
 		];
-
-		if ( '' !== $url ) {
-			$node['url'] = $url;
-		}
-
-		return $node;
 	}
 
 	/**

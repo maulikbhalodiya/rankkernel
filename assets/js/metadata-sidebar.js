@@ -981,6 +981,13 @@
 						setQuery( '' );
 						setActiveIndex( 0 );
 						setOpen( true );
+					},
+					onKeyDown: function ( event ) {
+						if ( open && 'Escape' === event.key ) {
+							event.preventDefault();
+							event.stopPropagation();
+							closeAndRefocus();
+						}
 					}
 				},
 				el( 'span', { className: 'dashicons dashicons-plus-alt', 'aria-hidden': 'true' } ),
@@ -1145,6 +1152,36 @@
 		);
 	}
 
+	/**
+	 * Resolve one network preview through the shared resolver.
+	 *
+	 * The Open Graph view never falls back to a Twitter specific image; the
+	 * Twitter view follows its own attachment and then the resolved OG image.
+	 * The featured image is passed by id only, so a stale localized URL is
+	 * never reused after the editor state changes.
+	 */
+	function resolveSocialPreviewFor( props ) {
+		var og = props.meta.og || {};
+		var tw = props.meta.twitter || {};
+
+		if ( 'function' !== typeof shared.resolveSocialPreview ) {
+			return { ogImage: '', twitterImage: '', card: 'summary' };
+		}
+
+		return shared.resolveSocialPreview(
+			{
+				ogImage: og.image || '',
+				ogImageId: og.image_id || 0,
+				twImage: tw.image || '',
+				twImageId: tw.image_id || 0,
+				twCard: tw.card || '',
+				featuredId: props.featuredMediaId || 0,
+				featuredImage: props.featuredImage || null
+			},
+			defaults
+		);
+	}
+
 	// Social preview card, driven by the active network the caller picks.
 	// Each platform keeps its own chrome: Facebook shows the page source
 	// line above a wide image, title, description and bare host; Twitter
@@ -1152,14 +1189,21 @@
 	// host and description.
 	function SocialPreview( props ) {
 		var titleEff = effectiveValue( props.title, 'title' );
-		var descEff = effectiveValue( props.description, 'description' );
+		var generalDesc = 'function' === typeof shared.resolveSocialDescription
+			? shared.resolveSocialDescription( props.description, String( templates.description || '' ) )
+			: effectiveValue( props.description, 'description' ).text;
 		var isTwitter = 'twitter' === props.network;
-		var primary = isTwitter ? props.meta.twitter : props.meta.og;
-		var fallback = isTwitter ? props.meta.og : props.meta.twitter;
-		var title = ! isEmpty( primary.title ) ? primary.title : ( ! isEmpty( fallback.title ) ? fallback.title : titleEff.text );
-		var desc = ! isEmpty( primary.description ) ? primary.description : ( ! isEmpty( fallback.description ) ? fallback.description : descEff.text );
-		var image = ! isEmpty( primary.image ) ? primary.image : ( ! isEmpty( fallback.image ) ? fallback.image : String( defaults.ogImage || '' ) );
-		var card = 'summary' === props.meta.twitter.card ? 'summary' : 'summary_large_image';
+		var og = props.meta.og || {};
+		var tw = props.meta.twitter || {};
+		var title = isTwitter
+			? ( ! isEmpty( tw.title ) ? tw.title : ( ! isEmpty( og.title ) ? og.title : titleEff.text ) )
+			: ( ! isEmpty( og.title ) ? og.title : titleEff.text );
+		var desc = isTwitter
+			? ( ! isEmpty( tw.description ) ? tw.description : ( ! isEmpty( og.description ) ? og.description : generalDesc ) )
+			: ( ! isEmpty( og.description ) ? og.description : generalDesc );
+		var preview = resolveSocialPreviewFor( props );
+		var image = isTwitter ? preview.twitterImage : preview.ogImage;
+		var card = isTwitter ? preview.card : 'summary_large_image';
 		var compact = isTwitter && 'summary' === card;
 		var site = cfg.siteName || cfg.siteUrl || '';
 		var host = hostOnly( props.url || cfg.permalink || cfg.homeUrl || '' );
@@ -1534,19 +1578,35 @@
 			}
 		}
 
+		function focusModalTab( id ) {
+			try {
+				var node = document.getElementById( 'rk-modal-tab-' + id );
+				if ( node && node.focus ) {
+					node.focus();
+				}
+			} catch ( e ) {
+				// Focus is best effort; the active tab state still updates.
+			}
+		}
+
+		function selectModalTab( id ) {
+			setActiveModalTab( id );
+			focusModalTab( id );
+		}
+
 		function onModalTabKey( event, index ) {
 			if ( 'ArrowRight' === event.key || 'ArrowDown' === event.key ) {
 				event.preventDefault();
-				setActiveModalTab( modalTabs[ ( index + 1 ) % modalTabs.length ].id );
+				selectModalTab( modalTabs[ ( index + 1 ) % modalTabs.length ].id );
 			} else if ( 'ArrowLeft' === event.key || 'ArrowUp' === event.key ) {
 				event.preventDefault();
-				setActiveModalTab( modalTabs[ ( index - 1 + modalTabs.length ) % modalTabs.length ].id );
+				selectModalTab( modalTabs[ ( index - 1 + modalTabs.length ) % modalTabs.length ].id );
 			} else if ( 'Home' === event.key ) {
 				event.preventDefault();
-				setActiveModalTab( modalTabs[ 0 ].id );
+				selectModalTab( modalTabs[ 0 ].id );
 			} else if ( 'End' === event.key ) {
 				event.preventDefault();
-				setActiveModalTab( modalTabs[ modalTabs.length - 1 ].id );
+				selectModalTab( modalTabs[ modalTabs.length - 1 ].id );
 			}
 		}
 
@@ -1596,7 +1656,7 @@
 						id: 'rk-modal-tab-' + tab.id,
 						'data-rk-tab': tab.id,
 						'aria-selected': selected ? 'true' : 'false',
-						'aria-controls': 'rk-modal-panel-' + tab.id,
+						'aria-controls': selected ? 'rk-modal-panel-' + tab.id : undefined,
 						'aria-label': tab.label,
 						title: selected ? undefined : tab.label,
 						tabIndex: selected ? 0 : -1,
@@ -1605,14 +1665,13 @@
 						onKeyDown: function ( event ) { onModalTabKey( event, index ); }
 					},
 					el( 'span', { className: 'rk-icon rk-modal-tab-icon', 'aria-hidden': 'true' }, tab.icon ),
-					selected ? el( 'span', { className: 'rk-modal-tab-label', 'aria-hidden': 'true' }, tab.label ) : null
+					el( 'span', { className: 'rk-modal-tab-label', 'aria-hidden': 'true' }, tab.label )
 				);
 			} )
 		);
 
-		// The modal autosaves: there is no save or dismiss action, so every
-		// panel ends with the same strip naming the write path and how to
-		// leave. The strip is informational only and owns no state.
+		// Every panel ends with the same strip naming the write path and how
+		// to leave. The strip is informational only and owns no state.
 		function autosaveNote( message ) {
 			return el(
 				'div',
@@ -1657,7 +1716,7 @@
 				),
 				props.titleField,
 				props.descField,
-				autosaveNote( __( 'Every keystroke writes directly to post draft', 'rankkernel' ) )
+				autosaveNote( __( 'Changes are applied to the editor. Save or update your post to publish them.', 'rankkernel' ) )
 			);
 		} else {
 			modalContent = el(
@@ -1665,7 +1724,7 @@
 				{ className: 'rk-modal-tab-panel rk-modal-panel-social', role: 'tabpanel', id: 'rk-modal-panel-social', 'aria-labelledby': 'rk-modal-tab-social', tabIndex: 0 },
 				el( 'h3', { className: 'rk-modal-social-heading', id: 'rk-modal-social-heading' }, __( 'Social Preview', 'rankkernel' ) ),
 				props.socialContent,
-				autosaveNote( __( 'Live sync active • Facebook & Twitter tags update instantly', 'rankkernel' ) )
+				autosaveNote( __( 'Changes are applied to the editor. Save or update your post to publish them.', 'rankkernel' ) )
 			);
 		}
 
@@ -2151,6 +2210,64 @@
 			}
 			return '';
 		}, [] );
+		var featuredMediaId = useSelect( function ( select ) {
+			var editor = null;
+
+			try {
+				editor = select( 'core/editor' );
+			} catch ( e ) {
+				return 0;
+			}
+
+			try {
+				if ( editor && editor.getEditedPostAttribute ) {
+					return parseInt( editor.getEditedPostAttribute( 'featured_media' ), 10 ) || 0;
+				}
+			} catch ( e ) {
+				logStoreFailure( 'the featured image', e );
+				markStoreUnreadable();
+				return 0;
+			}
+			return 0;
+		}, [] );
+		var featuredImageUrl = useSelect( function ( select ) {
+			if ( ! featuredMediaId ) {
+				return '';
+			}
+
+			var core = null;
+
+			try {
+				core = select( 'core' );
+			} catch ( e ) {
+				return '';
+			}
+
+			if ( ! core || ! core.hasStartedResolution || ! core.hasFinishedResolution || ! core.getEntityRecord ) {
+				return '';
+			}
+
+			var args = [ 'postType', 'attachment', featuredMediaId, { context: 'view' } ];
+
+			try {
+				if ( ! core.hasStartedResolution( 'getEntityRecord', args ) || ! core.hasFinishedResolution( 'getEntityRecord', args ) ) {
+					return '';
+				}
+
+				var record = core.getEntityRecord( 'postType', 'attachment', featuredMediaId, { context: 'view' } );
+
+				if ( ! record || parseInt( record.id, 10 ) !== featuredMediaId ) {
+					return '';
+				}
+
+				var sizes = record.media_details && record.media_details.sizes ? record.media_details.sizes : null;
+				var url = ( sizes && sizes.large && sizes.large.source_url ) || record.source_url || '';
+
+				return 'string' === typeof url ? url : '';
+			} catch ( e ) {
+				return '';
+			}
+		}, [ featuredMediaId ] );
 		var dispatchers = useDispatch( 'core/editor' ) || {};
 		var editPost = dispatchers.editPost || null;
 		var meta = withMeta( stored );
@@ -2167,6 +2284,28 @@
 		var setStoreError = storeErrorState[ 1 ];
 		var timersRef = useRef( {} );
 		var timers = timersRef.current || {};
+		var pendingRef = useRef( {} );
+
+		// Save shortcuts must not race the 150ms draft flush. Flushing here is
+		// version independent: WordPress 6.5 has no editor.preSavePost filter,
+		// so the editor store is updated before the core save handler reads it.
+		useEffect( function () {
+			if ( ! document || 'function' !== typeof document.addEventListener ) {
+				return;
+			}
+
+			function onSaveShortcut( event ) {
+				if ( ( event.ctrlKey || event.metaKey ) && ! event.altKey && 's' === String( event.key ).toLowerCase() ) {
+					flushPending();
+				}
+			}
+
+			document.addEventListener( 'keydown', onSaveShortcut, true );
+
+			return function () {
+				document.removeEventListener( 'keydown', onSaveShortcut, true );
+			};
+		}, [] );
 
 		// Every store write funnels through here so the REST payload shape is
 		// normalized in exactly one place.
@@ -2189,11 +2328,39 @@
 			editPost( { meta: payload } );
 		}
 
+		/**
+		 * Latest metadata from the editor store.
+		 *
+		 * A debounced write may run after another write has already changed
+		 * the store. Reading at write time keeps those writes from replacing
+		 * each other with the metadata snapshot captured by an older render.
+		 * The render snapshot remains the fallback when the store is
+		 * unavailable, preserving the existing failure behavior.
+		 */
+		function currentMeta() {
+			try {
+				var editor = window.wp && window.wp.data && 'function' === typeof window.wp.data.select
+					? window.wp.data.select( 'core/editor' )
+					: null;
+				var edited = editor && 'function' === typeof editor.getEditedPostAttribute
+					? editor.getEditedPostAttribute( 'meta' )
+					: null;
+
+				if ( edited && edited[ META_KEY ] ) {
+					return withMeta( edited[ META_KEY ] );
+				}
+			} catch ( e ) {
+				// Fall through to the render snapshot.
+			}
+
+			return withMeta( meta );
+		}
+
 		function pushValue( path, value ) {
 			if ( ! requireStore() ) {
 				return;
 			}
-			var next = withMeta( meta );
+			var next = currentMeta();
 			if ( 'title' === path || 'description' === path ) {
 				next[ path ] = value;
 			} else if ( 'focus_keywords' === path ) {
@@ -2251,19 +2418,34 @@
 				next[ key ] = drafts[ key ];
 			} );
 			next[ path ] = value;
+			pendingRef.current[ path ] = value;
 			setDrafts( next );
 			if ( timers[ path ] ) {
 				clearTimeout( timers[ path ] );
 			}
 			timers[ path ] = setTimeout( function () {
+				delete pendingRef.current[ path ];
 				pushValue( path, value );
 			}, DEBOUNCE_MS );
+		}
+
+		function flushPending() {
+			Object.keys( pendingRef.current ).forEach( function ( path ) {
+				if ( timers[ path ] ) {
+					clearTimeout( timers[ path ] );
+					delete timers[ path ];
+				}
+				var value = pendingRef.current[ path ];
+				delete pendingRef.current[ path ];
+				pushValue( path, value );
+			} );
 		}
 
 		function clearDraft( path ) {
 			if ( timers[ path ] ) {
 				clearTimeout( timers[ path ] );
 			}
+			delete pendingRef.current[ path ];
 			if ( drafts[ path ] !== undefined ) {
 				var next = {};
 				Object.keys( drafts ).forEach( function ( key ) {
@@ -2354,7 +2536,7 @@
 			if ( ! requireStore() ) {
 				return;
 			}
-			var next = withMeta( meta );
+			var next = currentMeta();
 			next.schema = nextSchema;
 			writeMeta( next );
 		}
@@ -2417,10 +2599,10 @@
 				status = 'over';
 			}
 			var invalid = '' !== error;
+			var helpId = opts.help ? inputId + '-help' : '';
 			var controlProps = {
 				id: inputId,
-				label: opts.label,
-				hideLabelFromVision: true,
+				'aria-describedby': helpId || undefined,
 				value: loading ? '' : value,
 				disabled: disabled || loading,
 				placeholder: eff && eff.inherited ? eff.text : ( opts.placeholder || '' ),
@@ -2455,7 +2637,7 @@
 				el( Control, controlProps ),
 				invalid ? el( 'p', { className: 'rk-error', role: 'alert' }, error ) : null,
 				( '' !== warning && ! invalid ) ? el( 'p', { className: 'rk-warn', role: 'status' }, warning ) : null,
-				opts.help ? el( 'p', { className: 'description' }, opts.help ) : null,
+				opts.help ? el( 'p', { className: 'description', id: helpId }, opts.help ) : null,
 				loading ? el( 'p', { className: 'description', role: 'status' }, __( 'Loading…', 'rankkernel' ) ) : null,
 				limit > 0 ? el( FieldMeter, { text: counterText, limit: limit } ) : null,
 				el(
@@ -2557,6 +2739,24 @@
 			);
 		}
 
+		// Merge the local drafts into the social preview state so typing in
+		// the title, description or card controls is reflected before the
+		// debounced store write lands. Image fields are written directly by
+		// the media picker, so display() returns their stored value.
+		function socialPreviewMeta() {
+			var next = withMeta( meta );
+
+			next.og.title = display( 'og.title', meta.og.title );
+			next.og.description = display( 'og.description', meta.og.description );
+			next.og.image = display( 'og.image', meta.og.image );
+			next.twitter.title = display( 'twitter.title', meta.twitter.title );
+			next.twitter.description = display( 'twitter.description', meta.twitter.description );
+			next.twitter.image = display( 'twitter.image', meta.twitter.image );
+			next.twitter.card = display( 'twitter.card', meta.twitter.card );
+
+			return next;
+		}
+
 		function socialImageRow( group, label ) {
 			var current = meta[ group ] || { image: '', image_id: 0 };
 			var mediaAvailable = Boolean( window.wp && window.wp.media );
@@ -2570,7 +2770,7 @@
 					if ( ! editPost ) {
 						return;
 					}
-					var next = withMeta( meta );
+					var next = currentMeta();
 					next[ group ].image = src;
 					next[ group ].image_id = id;
 					writeMeta( next );
@@ -2579,7 +2779,7 @@
 					if ( ! editPost ) {
 						return;
 					}
-					var next = withMeta( meta );
+					var next = currentMeta();
 					next[ group ].image = '';
 					next[ group ].image_id = 0;
 					writeMeta( next );
@@ -2612,7 +2812,8 @@
 						onClick: function () { setSocialNetwork( 'twitter' ); }
 					}, __( 'Twitter', 'rankkernel' ) )
 				),
-				el( SocialPreview, { meta: meta, title: titleValue, description: descValue, network: socialNetwork } ),
+				el( SocialPreview, { meta: socialPreviewMeta(), title: titleValue, description: descValue, network: socialNetwork, featuredMediaId: featuredMediaId, featuredImage: { id: featuredMediaId, url: featuredImageUrl } } ),
+				el( 'p', { className: 'description rk-social-preview-note' }, __( 'This preview follows the frontend image fallback: network image, Open Graph image, featured image, then the sitewide default. Twitter card type follows image availability and does not change your saved preference.', 'rankkernel' ) ),
 				socialImageRow( group, groupLabel + ' ' + __( 'image', 'rankkernel' ) ),
 				metaField( {
 					id: 'rk-social-title',
@@ -2654,7 +2855,7 @@
 								if ( ! editPost ) {
 									return;
 								}
-								var updated = withMeta( meta );
+								var updated = currentMeta();
 								updated.twitter.card = next;
 								writeMeta( updated );
 							}
@@ -2765,7 +2966,7 @@
 							if ( ! editPost ) {
 								return;
 							}
-							var updated = withMeta( meta );
+							var updated = currentMeta();
 							updated.robots.index = 'index' === next;
 							writeMeta( updated );
 						}
@@ -2787,7 +2988,7 @@
 							if ( ! editPost ) {
 								return;
 							}
-							var updated = withMeta( meta );
+							var updated = currentMeta();
 							updated.robots.follow = 'follow' === next;
 							writeMeta( updated );
 						}
@@ -2807,7 +3008,7 @@
 								if ( ! editPost ) {
 									return;
 								}
-								var updated = withMeta( meta );
+								var updated = currentMeta();
 								updated.robots.noarchive = true === next;
 								writeMeta( updated );
 							}
@@ -2820,7 +3021,7 @@
 								if ( ! editPost ) {
 									return;
 								}
-								var updated = withMeta( meta );
+								var updated = currentMeta();
 								updated.robots.nosnippet = true === next;
 								writeMeta( updated );
 							}
@@ -2833,7 +3034,7 @@
 								if ( ! editPost ) {
 									return;
 								}
-								var updated = withMeta( meta );
+								var updated = currentMeta();
 								updated.robots.noimageindex = true === next;
 								writeMeta( updated );
 							}
@@ -2858,7 +3059,7 @@
 							if ( ! editPost ) {
 								return;
 							}
-							var updated = withMeta( meta );
+							var updated = currentMeta();
 							updated.robots.max_image_preview = next;
 							writeMeta( updated );
 						}
@@ -3136,12 +3337,12 @@
 							onClick: function () { setSocialNetwork( 'twitter' ); }
 						}, __( 'Twitter', 'rankkernel' ) )
 					),
-					el( SocialPreview, { meta: meta, title: titleValue, description: descValue, network: socialNetwork } )
+					el( SocialPreview, { meta: socialPreviewMeta(), title: titleValue, description: descValue, network: socialNetwork, featuredMediaId: featuredMediaId, featuredImage: { id: featuredMediaId, url: featuredImageUrl } } )
 				),
 				el(
 					'div',
 					{ className: 'rk-panel-block' },
-					el( 'p', { className: 'description rk-social-fallback-note' }, __( 'The preview falls back to the network value, then to the general title and description, then to the featured image.', 'rankkernel' ) )
+					el( 'p', { className: 'description rk-social-fallback-note' }, __( 'Images fall back through the network value, the Open Graph image, the featured image and the sitewide default. Twitter card type follows image availability and does not change your saved preference.', 'rankkernel' ) )
 				)
 			);
 		}

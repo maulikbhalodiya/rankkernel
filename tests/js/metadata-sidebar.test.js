@@ -721,7 +721,8 @@ test( 'silent store defaults log the failure and the FileReader path is guarded'
 		'the post content',
 		'the post id',
 		'the stored meta',
-		'the post type'
+		'the post type',
+		'the featured image'
 	].forEach( ( what ) => {
 		assert.ok(
 			code.includes( "logStoreFailure( '" + what + "', e )" ),
@@ -757,4 +758,57 @@ test( 'silent store defaults log the failure and the FileReader path is guarded'
 		code.includes( "if ( /<\\/script/i.test( JSON.stringify( parsed ) ) )" ),
 		'the import path must refuse script breakouts like the typed path'
 	);
+} );
+
+test( 'the block editor resolves both networks through the shared resolver', () => {
+	const code = source();
+
+	assert.ok( code.includes( 'function resolveSocialPreviewFor( props )' ) );
+	assert.ok( code.includes( 'shared.resolveSocialPreview(' ) );
+	assert.ok( code.includes( 'var image = isTwitter ? preview.twitterImage : preview.ogImage;' ) );
+	assert.ok( code.includes( "var card = isTwitter ? preview.card : 'summary_large_image';" ) );
+	assert.ok( code.includes( "getEditedPostAttribute( 'featured_media' )" ) );
+	assert.ok( code.includes( 'featuredMediaId: featuredMediaId' ) );
+	assert.ok( code.includes( "hasStartedResolution( 'getEntityRecord', args )" ) );
+	assert.ok( code.includes( "hasFinishedResolution( 'getEntityRecord', args )" ) );
+	assert.ok( code.includes( "core.getEntityRecord( 'postType', 'attachment', featuredMediaId, { context: 'view' } )" ) );
+	assert.ok( code.includes( 'featuredImage: { id: featuredMediaId, url: featuredImageUrl }' ) );
+	assert.ok(
+		code.includes( "shared.resolveSocialDescription( props.description, String( templates.description || '' ) )" ),
+		'the general description fallback must keep a stored override literal'
+	);
+	assert.ok( code.includes( 'function socialPreviewMeta()' ), 'the preview must merge local drafts' );
+	assert.ok( code.includes( "next.og.title = display( 'og.title', meta.og.title )" ), 'the OG title draft must reach the preview' );
+	assert.ok( code.includes( "next.twitter.card = display( 'twitter.card', meta.twitter.card )" ), 'the card draft must reach the preview' );
+} );
+
+test( 'the Open Graph preview never uses a Twitter-specific fallback', () => {
+	const code = source();
+	const start = code.indexOf( 'function SocialPreview( props )' );
+	const end = code.indexOf( '// Social image control', start );
+
+	assert.notEqual( start, -1 );
+	assert.notEqual( end, -1 );
+
+	const block = code.slice( start, end );
+
+	assert.ok( ! block.includes( 'var fallback =' ), 'the shared SocialPreview must not keep a generic fallback branch' );
+	assert.ok( block.includes( 'preview.ogImage' ), 'the Open Graph view must use the resolved OG image' );
+	assert.ok( block.includes( 'preview.twitterImage' ), 'the Twitter view must use the resolved Twitter image' );
+} );
+
+test( 'the block editor preview introduces no programmatic network requests', () => {
+	const code = source();
+
+	[ 'fetch(', 'XMLHttpRequest', 'wp.ajax', 'apiFetch', 'sendBeacon' ].forEach( ( token ) => {
+		assert.ok( ! code.includes( token ), 'the block editor preview must not introduce ' + token );
+	} );
+} );
+
+test( 'the social fallback note names the sitewide default and the saved preference', () => {
+	const code = source();
+
+	assert.ok( code.includes( 'Images fall back through the network value' ) );
+	assert.ok( code.includes( 'then the sitewide default' ) );
+	assert.ok( code.includes( 'does not change your saved preference' ) );
 } );

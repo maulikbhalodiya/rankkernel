@@ -146,6 +146,14 @@ function boot( options ) {
 
 	sandbox.rankkernelMetaEditor = settings.cfg || {};
 
+	if ( settings.preloadPreview ) {
+		vm.runInNewContext(
+			readFileSync( path.join( root, 'assets', 'js', 'metadata-preview.js' ), 'utf8' ),
+			sandbox,
+			{ filename: 'metadata-preview.js' }
+		);
+	}
+
 	vm.runInNewContext( source(), sandbox );
 
 	return {
@@ -342,4 +350,252 @@ test( 'the media select chain is guarded and falls back to the URL field', () =>
 		code.includes( "! /^https?:\\/\\//i.test( src ) && '/' !== String( src ).charAt( 0 )" ),
 		'a scriptable media URL must fall back to the URL field instead of saving'
 	);
+	assert.ok( code.includes( "urlField.value = '';" ), 'removal must clear the image URL' );
+	assert.ok( code.includes( "idField.value = '';" ), 'removal must clear the image attachment id' );
+} );
+
+test( 'the classic editor resolves the Twitter/X card through the shared resolver', () => {
+	const code = source();
+
+	assert.ok(
+		code.includes( 'var previewApi = window.rankkernelMetaEditorPreview || {};' ),
+		'the classic editor must consume the shared preview namespace'
+	);
+	assert.ok(
+		code.includes( 'return previewApi.resolveSocialPreview( values, defaults );' ),
+		'the classic editor must call the shared resolver instead of a local copy'
+	);
+	assert.ok(
+		code.includes( 'var image = preview.twitterImage;' ),
+		'the single preview must display the effective Twitter image'
+	);
+	assert.ok(
+		code.includes( 'var card = preview.card;' ),
+		'the single preview card must follow the effective Twitter card'
+	);
+	assert.ok(
+		code.includes( 'previewApi.resolveSocialDescription( values.description, String( templates.description || \'\' ) )' ),
+		'the general description fallback must keep a stored override literal'
+	);
+	assert.ok(
+		code.includes( 'if ( ! preview ) {\n\t\t\treturn;\n\t\t}' ),
+		'a missing shared asset must leave the server-rendered preview intact'
+	);
+} );
+
+test( 'the classic editor merges into the shared preview namespace', () => {
+	const code = source();
+
+	assert.ok(
+		code.includes( 'window.rankkernelMetaEditorPreview = window.rankkernelMetaEditorPreview || {};' ),
+		'the shared namespace must be merged, not replaced'
+	);
+	assert.ok(
+		code.includes( 'window.rankkernelMetaEditorPreview.resolveTokens = resolveTokens;' ),
+		'each helper must be assigned on the shared namespace'
+	);
+	assert.ok(
+		! code.includes( 'window.rankkernelMetaEditorPreview = {\n\t\tresolveTokens' ),
+		'a fresh object literal would drop the shared resolver loaded as a dependency'
+	);
+} );
+
+test( 'the classic editor preserves the shared resolver when both scripts run', () => {
+	const fixture = boot( { preloadPreview: true, cfg: { defaults: {} } } );
+	const api = fixture.sandbox.window.rankkernelMetaEditorPreview;
+
+	assert.equal( typeof api.resolveSocialPreview, 'function', 'the shared resolver must survive the editor script' );
+	assert.equal( typeof api.resolveTokens, 'function', 'the classic helpers must still be published' );
+} );
+
+test( 'the classic editor tracks attachment and featured image identity', () => {
+	const code = source();
+
+	assert.ok( code.includes( "ogImageId: parseInt( fieldValue( root, FIELD_NAMES.ogImageId" ) );
+	assert.ok( code.includes( "twImageId: parseInt( fieldValue( root, FIELD_NAMES.twImageId" ) );
+	assert.ok( code.includes( 'function currentFeaturedId()' ) );
+	assert.ok( code.includes( 'function currentFeaturedImage( id )' ) );
+	assert.ok(
+		code.includes( 'parseInt( defaults.featuredImage.id, 10 ) === id' ),
+		'a localized featured URL must be bound to its exact id'
+	);
+	assert.ok(
+		code.includes( 'new window.MutationObserver' ),
+		'featured image changes must use the existing metabox integration'
+	);
+} );
+
+test( 'the classic editor introduces no programmatic network requests', () => {
+	const code = source();
+
+	[ 'fetch(', 'XMLHttpRequest', 'wp.ajax', 'apiFetch', 'sendBeacon' ].forEach( ( token ) => {
+		assert.ok( ! code.includes( token ), 'the classic preview must not introduce ' + token );
+	} );
+} );
+
+function classicConsumerFixture( options ) {
+	const settings = options || {};
+	const values = Object.assign(
+		{
+			title: '',
+			description: '',
+			ogTitle: '',
+			ogDescription: '',
+			ogImage: '',
+			ogImageId: '0',
+			twTitle: '',
+			twDescription: '',
+			twImage: '',
+			twImageId: '0',
+			twCard: 'summary_large_image',
+			thumbId: '-1'
+		},
+		settings.values || {}
+	);
+
+	const nodes = {
+		title: fakeNode(),
+		desc: fakeNode(),
+		site: fakeNode(),
+		image: fakeNode(),
+		card: fakeNode()
+	};
+	const socialBox = fakeNode( { attrs: { 'data-rk-card': 'summary_large_image' } } );
+	socialBox.querySelector = ( selector ) => ( {
+		'[data-rk-social-title]': nodes.title,
+		'[data-rk-social-desc]': nodes.desc,
+		'[data-rk-social-site]': nodes.site,
+		'[data-rk-social-image]': nodes.image,
+		'[data-rk-social-card]': nodes.card
+	}[ selector ] || null );
+
+	const fields = {
+		title: fakeNode( { value: values.title, tagName: 'INPUT' } ),
+		description: fakeNode( { value: values.description, tagName: 'TEXTAREA' } ),
+		ogTitle: fakeNode( { value: values.ogTitle, tagName: 'INPUT' } ),
+		ogDescription: fakeNode( { value: values.ogDescription, tagName: 'TEXTAREA' } ),
+		ogImage: fakeNode( { value: values.ogImage, tagName: 'INPUT', type: 'hidden' } ),
+		ogImageId: fakeNode( { value: values.ogImageId, tagName: 'INPUT', type: 'hidden' } ),
+		twTitle: fakeNode( { value: values.twTitle, tagName: 'INPUT' } ),
+		twDescription: fakeNode( { value: values.twDescription, tagName: 'TEXTAREA' } ),
+		twImage: fakeNode( { value: values.twImage, tagName: 'INPUT', type: 'hidden' } ),
+		twImageId: fakeNode( { value: values.twImageId, tagName: 'INPUT', type: 'hidden' } ),
+		twCard: fakeNode( { value: values.twCard, tagName: 'SELECT' } ),
+		thumbId: fakeNode( { value: values.thumbId, tagName: 'INPUT', type: 'hidden' } )
+	};
+	const root = fakeRoot( { query: { '[data-rk-social]': socialBox }, queryAll: {} } );
+	const fixture = boot( {
+		preloadPreview: true,
+		roots: [ root ],
+		byId: {
+			'rankkernel-meta-title': fields.title,
+			'rankkernel-meta-description': fields.description,
+			'rankkernel-meta-og-title': fields.ogTitle,
+			'rankkernel-meta-og-description': fields.ogDescription,
+			'rankkernel-meta-og-image': fields.ogImage,
+			'rankkernel-meta-og-image-id': fields.ogImageId,
+			'rankkernel-meta-twitter-title': fields.twTitle,
+			'rankkernel-meta-twitter-description': fields.twDescription,
+			'rankkernel-meta-twitter-image': fields.twImage,
+			'rankkernel-meta-twitter-image-id': fields.twImageId,
+			'rankkernel-meta-twitter-card': fields.twCard,
+			'_thumbnail_id': fields.thumbId
+		},
+		cfg: {
+			tokens: { title: 'Saved title', sitename: 'Example Site' },
+			templates: settings.templates || { title: 'Saved title - Example Site', description: 'Saved description' },
+			defaults: settings.defaults || {},
+			strings: {},
+			siteName: 'Example Site',
+			permalink: 'https://example.com/post/'
+		}
+	} );
+
+	return { fixture, root, socialBox, nodes, fields };
+}
+
+test( 'the classic consumer follows the current featured state, card and description contract', async () => {
+	const settle = () => new Promise( ( resolve ) => setTimeout( resolve, 200 ) );
+	const trigger = ( root, field ) => root.listeners.input( { target: field } );
+
+	const first = classicConsumerFixture( {
+		defaults: {
+			siteDefaultImage: 'https://example.com/site.jpg',
+			featuredImage: { id: 9, url: 'https://example.com/featured.jpg' },
+			ogAttachmentImage: { id: 100, url: 'https://example.com/og-att.jpg' },
+			twitterAttachmentImage: { id: 200, url: 'https://example.com/tw-att.jpg' }
+		},
+		templates: { title: 'Saved title - Example Site', description: '%%title%%' },
+		values: { description: '%%title%%', ogImageId: '100', thumbId: '9' }
+	} );
+
+	first.fixture.init();
+
+	assert.equal( first.nodes.image.getAttribute( 'src' ), 'https://example.com/og-att.jpg' );
+	assert.equal( first.socialBox.getAttribute( 'data-rk-card' ), 'summary_large_image' );
+	assert.equal( first.nodes.desc.textContent, '%%title%%' );
+
+	first.fields.ogImageId.value = '';
+	trigger( first.root, first.fields.ogImageId );
+	await settle();
+	assert.equal( first.nodes.image.getAttribute( 'src' ), 'https://example.com/featured.jpg' );
+
+	first.fields.thumbId.value = '10';
+	trigger( first.root, first.fields.thumbId );
+	await settle();
+	assert.equal( first.nodes.image.getAttribute( 'src' ), 'https://example.com/site.jpg' );
+
+	first.fields.thumbId.value = '9';
+	trigger( first.root, first.fields.thumbId );
+	await settle();
+	assert.equal( first.nodes.image.getAttribute( 'src' ), 'https://example.com/featured.jpg' );
+
+	first.fields.ogImageId.value = '';
+	first.fields.ogImage.value = '';
+	first.fields.thumbId.value = '-1';
+	trigger( first.root, first.fields.thumbId );
+	await settle();
+	assert.equal( first.nodes.image.getAttribute( 'src' ), 'https://example.com/site.jpg' );
+
+	first.fields.ogImage.value = 'https://example.com/new.jpg';
+	trigger( first.root, first.fields.ogImage );
+	await settle();
+	assert.equal( first.nodes.image.getAttribute( 'src' ), 'https://example.com/new.jpg' );
+
+	first.fields.description.value = '';
+	trigger( first.root, first.fields.description );
+	await settle();
+	// Pre-existing localized snapshot: clearing the override does not fetch
+	// the template until reload; the page-load effective description remains.
+	assert.equal( first.nodes.desc.textContent, '%%title%%' );
+
+	first.fields.description.value = '  Custom description  ';
+	trigger( first.root, first.fields.description );
+	await settle();
+	assert.equal( first.nodes.desc.textContent, 'Custom description' );
+
+	const noImage = classicConsumerFixture( {
+		defaults: {
+			siteDefaultImage: '',
+			featuredImage: { id: 0, url: '' },
+			ogAttachmentImage: { id: 0, url: '' },
+			twitterAttachmentImage: { id: 0, url: '' }
+		}
+	} );
+
+	noImage.fixture.init();
+
+	assert.equal( noImage.nodes.image.getAttribute( 'src' ), '' );
+	assert.equal( noImage.nodes.desc.textContent, 'Saved description' );
+	assert.equal( noImage.socialBox.getAttribute( 'data-rk-card' ), 'summary' );
+	assert.equal( noImage.nodes.card.textContent, 'Small image card' );
+	assert.equal( noImage.fields.twCard.value, 'summary_large_image', 'the selected card preference must not change' );
+
+	noImage.fields.ogImage.value = 'https://example.com/restored.jpg';
+	trigger( noImage.root, noImage.fields.ogImage );
+	await settle();
+	assert.equal( noImage.nodes.image.getAttribute( 'src' ), 'https://example.com/restored.jpg' );
+	assert.equal( noImage.socialBox.getAttribute( 'data-rk-card' ), 'summary_large_image' );
+	assert.equal( noImage.nodes.card.textContent, 'Large image card' );
+	assert.equal( noImage.fields.twCard.value, 'summary_large_image', 'the selected card preference must not change' );
 } );

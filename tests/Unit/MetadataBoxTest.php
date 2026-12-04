@@ -129,6 +129,10 @@ final class MetadataBoxTest extends TestCase {
 		);
 		Functions\when( 'get_post_meta' )->alias(
 			function ( int $id, string $key, bool $single ): mixed { // phpcs:ignore Generic.CodeAnalysis.UnusedFunctionParameter.FoundAfterLastUsed -- stub mirrors the WordPress get_post_meta signature.
+				if ( '_wp_attachment_image_alt' === $key ) {
+					return '';
+				}
+
 				return $this->storedMeta;
 			}
 		);
@@ -186,9 +190,9 @@ final class MetadataBoxTest extends TestCase {
 		Functions\when( 'get_the_author' )->justReturn( '' );
 		Functions\when( 'date_i18n' )->alias( static fn ( string $f, mixed $t = null ): string => gmdate( $f ) ); // phpcs:ignore Generic.CodeAnalysis.UnusedFunctionParameter.FoundAfterLastUsed -- stub mirrors the WordPress date_i18n signature.
 		Functions\when( 'get_post_thumbnail_id' )->justReturn( 0 );
-		// defaultOgImage reads the featured image URL once a thumbnail id is
-		// set. Other classes in the suite leave this function defined process
-		// wide, so it is stubbed here rather than inside a single test.
+		// The social preview reads the featured image URL once a thumbnail id
+		// is set. Other classes in the suite leave this function defined
+		// process wide, so it is stubbed here rather than inside a single test.
 		Functions\when( 'wp_get_attachment_image_url' )->justReturn( '' );
 	}
 
@@ -1246,7 +1250,11 @@ final class MetadataBoxTest extends TestCase {
 		$this->assertSame( [ 'rankkernel-admin' ], $styleDeps['rankkernel-metadata-classic'] );
 		$this->assertContains( 'style:rankkernel-admin', $enqueued );
 		$this->assertContains( 'script:rankkernel-metadata-editor', $enqueued );
-		$this->assertSame( [ 'wp-i18n' ], $scriptDeps['rankkernel-metadata-editor'] );
+		$this->assertArrayHasKey( 'rankkernel-metadata-preview', $scripts );
+		$this->assertStringContainsString( 'metadata-preview.js', $scripts['rankkernel-metadata-preview'] );
+		$this->assertSame( [], $scriptDeps['rankkernel-metadata-preview'] );
+		$this->assertSame( [ 'rankkernel-metadata-preview', 'wp-i18n' ], $scriptDeps['rankkernel-metadata-editor'] );
+		$this->assertContains( 'script:rankkernel-metadata-preview', $enqueued );
 		$this->assertArrayHasKey( 'rankkernel-analysis-text-stats', $scripts );
 		$this->assertArrayHasKey( 'rankkernel-analysis-analyzer', $scripts );
 		$this->assertContains( 'script:rankkernel-analysis-editor', $enqueued );
@@ -1311,7 +1319,7 @@ final class MetadataBoxTest extends TestCase {
 
 		$this->assertArrayHasKey( 'rankkernel-metadata-sidebar', $deps );
 		$this->assertStringContainsString( 'metadata-sidebar.js', $deps['rankkernel-metadata-sidebar']['src'] );
-		$this->assertSame( [ 'wp-plugins', 'wp-edit-post', 'wp-element', 'wp-components', 'wp-data', 'wp-i18n', 'rankkernel-analysis-text-stats', 'rankkernel-analysis-accents', 'rankkernel-analysis-format', 'rankkernel-analysis-keyword-matcher', 'rankkernel-analysis-analyzer', 'rankkernel-analysis-editor-bridge' ], $deps['rankkernel-metadata-sidebar']['tax'] );
+		$this->assertSame( [ 'rankkernel-metadata-preview', 'wp-plugins', 'wp-edit-post', 'wp-element', 'wp-components', 'wp-data', 'wp-i18n', 'rankkernel-analysis-text-stats', 'rankkernel-analysis-accents', 'rankkernel-analysis-format', 'rankkernel-analysis-keyword-matcher', 'rankkernel-analysis-analyzer', 'rankkernel-analysis-editor-bridge' ], $deps['rankkernel-metadata-sidebar']['tax'] );
 		$this->assertArrayHasKey( 'rankkernelMetaEditor', $localized );
 		$this->assertSame( 'rankkernel', $translatedJS['rankkernel-metadata-sidebar'] ?? null );
 		$this->assertSame( 'rankkernel', $translatedJS['rankkernel-analysis-format'] ?? null );
@@ -1438,5 +1446,381 @@ final class MetadataBoxTest extends TestCase {
 
 		$this->assertSame( 'Custom: Hello post', $box->effectiveTitleFor( 7 ) );
 		$this->assertSame( 'Desc: Hello post', $box->effectiveDescriptionFor( 7 ) );
+	}
+
+	/**
+	 * Stub the attachment URL resolver with a bounded id map.
+	 *
+	 * @param array<int, string> $urls Attachment id to URL map.
+	 */
+	private function setAttachmentUrls( array $urls ): void {
+		Functions\when( 'wp_get_attachment_image_url' )->alias(
+			static function ( int $id, mixed $size = 'thumbnail' ) use ( $urls ): string { // phpcs:ignore Generic.CodeAnalysis.UnusedFunctionParameter.FoundAfterLastUsed -- stub mirrors the WordPress signature.
+				return $urls[ $id ] ?? '';
+			}
+		);
+	}
+
+	/**
+	 * Invoke the private social preview resolver for a post.
+	 *
+	 * @param int $postId Post id.
+	 * @return array<string, mixed> The resolved preview.
+	 */
+	private function socialPreview( int $postId = 7 ): array {
+		$method = new \ReflectionMethod( MetadataBox::class, 'socialPreviewData' );
+		$method->setAccessible( true );
+
+		return (array) $method->invoke( $this->newBox(), $postId );
+	}
+
+	/**
+	 * Localized defaults carry attachment identity, not bare URLs.
+	 */
+	public function test_localized_social_defaults_carry_attachment_identity(): void {
+		$this->options['rankkernel_settings'] = [
+			'separator'               => '-',
+			'social_default_image'    => 'https://example.com/site-default.jpg',
+			'social_default_image_id' => 999,
+		];
+		$this->storedMeta                     = [
+			'og'      => [
+				'image'    => '',
+				'image_id' => 100,
+			],
+			'twitter' => [
+				'image'    => '',
+				'image_id' => 200,
+				'card'     => 'summary_large_image',
+			],
+		];
+
+		Functions\when( 'get_post_thumbnail_id' )->justReturn( 9 );
+		$this->setAttachmentUrls(
+			[
+				100 => 'https://example.com/og-attachment.jpg',
+				200 => 'https://example.com/tw-attachment.jpg',
+				9   => 'https://example.com/featured.jpg',
+				999 => 'https://example.com/different.jpg',
+			]
+		);
+
+		$defaults = $this->newBox()->localizedState( 7 )['defaults'];
+
+		$this->assertSame( 'https://example.com/site-default.jpg', $defaults['siteDefaultImage'] );
+		$this->assertArrayNotHasKey( 'ogImage', $defaults, 'the obsolete featured-image key must not be retained' );
+		$this->assertSame(
+			[
+				'id'  => 9,
+				'url' => 'https://example.com/featured.jpg',
+			],
+			$defaults['featuredImage']
+		);
+		$this->assertSame(
+			[
+				'id'  => 100,
+				'url' => 'https://example.com/og-attachment.jpg',
+			],
+			$defaults['ogAttachmentImage']
+		);
+		$this->assertSame(
+			[
+				'id'  => 200,
+				'url' => 'https://example.com/tw-attachment.jpg',
+			],
+			$defaults['twitterAttachmentImage']
+		);
+		$this->assertNull( $this->savedMeta, 'reading the preview must never write meta' );
+	}
+
+	/**
+	 * The Open Graph chain never falls back to a Twitter specific image.
+	 */
+	public function test_social_preview_og_chain_never_uses_twitter_image(): void {
+		$this->storedMeta = [
+			'og'      => [
+				'image'    => '',
+				'image_id' => 0,
+			],
+			'twitter' => [
+				'image'    => 'https://example.com/twitter-only.jpg',
+				'image_id' => 0,
+				'card'     => 'summary_large_image',
+			],
+		];
+
+		$preview = $this->socialPreview();
+
+		$this->assertSame( '', $preview['ogImage'] );
+		$this->assertSame( 'https://example.com/twitter-only.jpg', $preview['twitterImage'] );
+		$this->assertSame( 'summary_large_image', $preview['card'] );
+	}
+
+	/**
+	 * The image chain follows the frontend candidate order.
+	 */
+	public function test_social_preview_follows_the_frontend_image_chain(): void {
+		$this->options['rankkernel_settings'] = [
+			'separator'            => '-',
+			'social_default_image' => 'https://example.com/site-default.jpg',
+		];
+		Functions\when( 'get_post_thumbnail_id' )->justReturn( 9 );
+		$this->setAttachmentUrls(
+			[
+				100 => 'https://example.com/og-attachment.jpg',
+				9   => 'https://example.com/featured.jpg',
+			]
+		);
+
+		$this->storedMeta = [
+			'og' => [
+				'image'    => 'https://example.com/custom-og.jpg',
+				'image_id' => 100,
+			],
+		];
+		$this->assertSame( 'https://example.com/custom-og.jpg', $this->socialPreview()['ogImage'] );
+
+		$this->storedMeta = [
+			'og' => [
+				'image'    => '',
+				'image_id' => 100,
+			],
+		];
+		$this->assertSame( 'https://example.com/og-attachment.jpg', $this->socialPreview()['ogImage'] );
+
+		$this->storedMeta = [
+			'og' => [
+				'image'    => '',
+				'image_id' => 0,
+			],
+		];
+		$this->assertSame( 'https://example.com/featured.jpg', $this->socialPreview()['ogImage'] );
+
+		Functions\when( 'get_post_thumbnail_id' )->justReturn( 0 );
+		$this->assertSame( 'https://example.com/site-default.jpg', $this->socialPreview()['ogImage'] );
+
+		$this->options['rankkernel_settings'] = [ 'separator' => '-' ];
+		$this->settings                       = new SettingsStore();
+		$this->assertSame( '', $this->socialPreview()['ogImage'] );
+	}
+
+	/**
+	 * An unusable custom URL is skipped in favour of the next candidate.
+	 */
+	public function test_social_preview_skips_an_unusable_custom_url(): void {
+		Functions\when( 'get_post_thumbnail_id' )->justReturn( 9 );
+		$this->setAttachmentUrls( [ 9 => 'https://example.com/featured.jpg' ] );
+
+		foreach ( [ 'javascript:alert(1)', 'data:image/png;base64,AAAA', 'example.com/image.jpg', '//', '/', 'https://' ] as $candidate ) {
+			$this->storedMeta = [
+				'og' => [
+					'image'    => $candidate,
+					'image_id' => 0,
+				],
+			];
+
+			$this->assertSame( 'https://example.com/featured.jpg', $this->socialPreview()['ogImage'], $candidate );
+		}
+	}
+
+	/**
+	 * The sitewide URL stays authoritative even when its attachment id differs.
+	 */
+	public function test_social_preview_sitewide_url_wins_over_a_mismatched_attachment(): void {
+		$this->options['rankkernel_settings'] = [
+			'separator'               => '-',
+			'social_default_image'    => 'https://example.com/configured.jpg',
+			'social_default_image_id' => 999,
+		];
+		$this->setAttachmentUrls( [ 999 => 'https://example.com/different.jpg' ] );
+
+		$this->assertSame( 'https://example.com/configured.jpg', $this->socialPreview()['ogImage'] );
+	}
+
+	/**
+	 * A sitewide attachment id without a URL resolves no image.
+	 */
+	public function test_social_preview_sitewide_id_without_url_resolves_no_image(): void {
+		$this->options['rankkernel_settings'] = [
+			'separator'               => '-',
+			'social_default_image'    => '',
+			'social_default_image_id' => 999,
+		];
+		$this->setAttachmentUrls( [ 999 => 'https://example.com/different.jpg' ] );
+
+		$this->assertSame( '', $this->socialPreview()['ogImage'] );
+	}
+
+	/**
+	 * Card type follows image availability and never rewrites the stored value.
+	 */
+	public function test_social_preview_card_degrades_and_restores_without_writing(): void {
+		$this->storedMeta = [
+			'twitter' => [
+				'image'    => '',
+				'image_id' => 0,
+				'card'     => 'summary_large_image',
+			],
+		];
+
+		$this->assertSame( 'summary', $this->socialPreview()['card'] );
+
+		$this->storedMeta = [
+			'twitter' => [
+				'image'    => '',
+				'image_id' => 0,
+				'card'     => 'summary',
+			],
+		];
+		$this->assertSame( 'summary', $this->socialPreview()['card'], 'an explicit summary stays summary without an image' );
+
+		$this->storedMeta = [
+			'twitter' => [
+				'image'    => 'https://example.com/twitter.jpg',
+				'image_id' => 0,
+				'card'     => 'summary_large_image',
+			],
+		];
+		$this->assertSame( 'summary_large_image', $this->socialPreview()['card'] );
+
+		$this->storedMeta = [
+			'twitter' => [
+				'image'    => 'https://example.com/twitter.jpg',
+				'image_id' => 0,
+				'card'     => 'summary',
+			],
+		];
+		$this->assertSame( 'summary', $this->socialPreview()['card'], 'an explicit summary stays summary' );
+		$this->assertSame( 'summary', $this->storedMeta['twitter']['card'], 'the stored preference must not change' );
+
+		$this->storedMeta = [
+			'twitter' => [
+				'image'    => '',
+				'image_id' => 0,
+				'card'     => 'player',
+			],
+		];
+		$this->assertSame( 'summary', $this->socialPreview()['card'], 'an unsupported card follows image availability' );
+
+		$this->storedMeta = [
+			'twitter' => [
+				'image'    => 'https://example.com/twitter.jpg',
+				'image_id' => 0,
+				'card'     => 'player',
+			],
+		];
+		$this->assertSame( 'summary_large_image', $this->socialPreview()['card'], 'an unsupported card follows image availability' );
+
+		$this->assertNull( $this->savedMeta );
+	}
+
+	/**
+	 * The initial Classic markup is the Twitter/X card preview.
+	 */
+	public function test_social_preview_markup_is_twitter_card_and_explains_the_preference(): void {
+		$this->storedMeta = [
+			'og'      => [
+				'image'    => 'https://example.com/og.jpg',
+				'image_id' => 0,
+			],
+			'twitter' => [
+				'image'    => '',
+				'image_id' => 0,
+				'card'     => 'summary_large_image',
+			],
+		];
+
+		$out = $this->renderBox();
+
+		$this->assertStringContainsString( 'Twitter/X card preview', $out );
+		$this->assertStringContainsString( 'does not change your saved card preference', $out );
+		$this->assertMatchesRegularExpression( '/data-rk-social="1" data-rk-card="summary_large_image"/', $out );
+		$this->assertMatchesRegularExpression( '/data-rk-social-image="1" src="https:\/\/example\.com\/og\.jpg"/', $out );
+	}
+
+	/**
+	 * The initial Classic markup degrades to a text card with no image.
+	 */
+	public function test_social_preview_markup_degrades_without_an_image(): void {
+		$this->storedMeta = [
+			'twitter' => [
+				'image'    => '',
+				'image_id' => 0,
+				'card'     => 'summary_large_image',
+			],
+		];
+
+		$out = $this->renderBox();
+
+		$this->assertMatchesRegularExpression( '/data-rk-social="1" data-rk-card="summary"/', $out );
+		$this->assertMatchesRegularExpression( '/data-rk-social-image="1" src="" alt="" hidden/', $out );
+	}
+
+	/**
+	 * A general description override is literal, matching the frontend.
+	 */
+	public function test_social_preview_keeps_a_general_description_token_literal(): void {
+		$this->storedMeta = [
+			'description' => '%%title%%',
+		];
+
+		$out = $this->renderBox();
+
+		$this->assertMatchesRegularExpression( '/data-rk-social-desc="1">%%title%%<\/span>/', $out );
+	}
+
+	/**
+	 * The shared preview asset exists and is not excluded from distribution.
+	 */
+	public function test_metadata_preview_asset_is_present_and_distributed(): void {
+		$root = dirname( __DIR__, 2 );
+
+		$this->assertFileExists( $root . '/assets/js/metadata-preview.js' );
+
+		// phpcs:ignore WordPress.WP.AlternativeFunctions.file_get_contents_file_get_contents -- local test fixture, not a remote URL.
+		$distignore = (string) file_get_contents( $root . '/.distignore' );
+
+		$this->assertStringNotContainsString( 'metadata-preview', $distignore );
+		$this->assertStringNotContainsString( 'assets/js', $distignore );
+	}
+
+	/**
+	 * Attachment resolution is memoized across view preparation and localization.
+	 */
+	public function test_social_preview_memoizes_attachment_resolution(): void {
+		$this->storedMeta = [
+			'og'      => [
+				'image'    => '',
+				'image_id' => 100,
+			],
+			'twitter' => [
+				'image'    => '',
+				'image_id' => 200,
+			],
+		];
+		Functions\when( 'get_post_thumbnail_id' )->justReturn( 9 );
+
+		$calls = 0;
+		Functions\when( 'wp_get_attachment_image_url' )->alias(
+			static function ( int $id, mixed $size = 'thumbnail' ) use ( &$calls ): string { // phpcs:ignore Generic.CodeAnalysis.UnusedFunctionParameter.FoundAfterLastUsed -- stub mirrors the WordPress signature.
+				$calls++;
+
+				return [
+					100 => 'https://example.com/og.jpg',
+					200 => 'https://example.com/tw.jpg',
+					9   => 'https://example.com/featured.jpg',
+				][ $id ] ?? '';
+			}
+		);
+
+		$box = $this->newBox();
+
+		ob_start();
+		$box->renderBox( (object) [ 'ID' => 7 ] );
+		ob_end_clean();
+
+		$box->localizedState( 7 );
+
+		$this->assertSame( 3, $calls, 'each attachment id must resolve once per request' );
 	}
 }

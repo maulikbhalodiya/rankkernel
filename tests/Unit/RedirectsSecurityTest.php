@@ -419,4 +419,47 @@ final class RedirectsSecurityTest extends TestCase {
 		$this->assertNotNull( $found, 'Equivalent spellings must hash identically' );
 		$this->assertSame( $id, (int) $found['id'] );
 	}
+
+	/**
+	 * Test export neutralization covers control prefixes and invalid UTF-8.
+	 */
+	public function test_export_guard_covers_control_and_leading_space_prefixes(): void {
+		$unsafe = [
+			"\ncmd",
+			"\0cmd",
+			'   =cmd',
+			" \t=cmd",
+			"=\xC3\x28cmd",
+		];
+
+		foreach ( $unsafe as $cell ) {
+			$this->assertStringStartsWith( "'", CsvHandler::escape_cell( $cell ), 'Export must neutralize: ' . bin2hex( $cell ) );
+		}
+
+		$this->assertSame( 'plain text', CsvHandler::escape_cell( 'plain text' ) );
+		$this->assertSame( 'https://example.org/a', CsvHandler::escape_cell( 'https://example.org/a' ) );
+		$this->assertSame( '', CsvHandler::escape_cell( '' ) );
+		$this->assertSame( "'", CsvHandler::escape_cell( "'" ) );
+	}
+
+	/**
+	 * Test widened triggers keep string and streamed exports identical.
+	 */
+	public function test_export_stream_matches_string_export_for_new_triggers(): void {
+		$this->plantRow( '/a', "\ncmd" );
+		$this->plantRow( '/b', '   =cmd' );
+
+		$repo = new RedirectRepository( $this->db );
+
+		$handler = new CsvHandler( $repo );
+		$string  = $handler->export_csv();
+
+		ob_start();
+		$handler->stream_csv();
+		$stream = (string) ob_get_clean();
+
+		$this->assertSame( $string, $stream );
+		$this->assertStringContainsString( "'\ncmd", $string );
+		$this->assertStringContainsString( "'   =cmd", $string );
+	}
 }

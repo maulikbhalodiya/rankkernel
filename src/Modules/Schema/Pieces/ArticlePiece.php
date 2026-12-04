@@ -135,9 +135,18 @@ final class ArticlePiece implements PieceInterface {
 			$node['description'] = $description;
 		}
 
-		$node['author'] = [
-			'@id' => SchemaHelpers::personId( $ctx ),
-		];
+		// Only reference an author that has a matching Person node. Internal
+		// dangling refs are pruned by the normalizer, but an external author
+		// id is intentionally retained there. A suppressed or invalid Person
+		// would otherwise leave an external author reference with no node.
+		$hasPerson = (bool) $this->settings->get( 'schema_author', true )
+			&& '' !== ( new PersonPiece( $this->settings ) )->authorNodeId( $ctx );
+
+		if ( $hasPerson ) {
+			$node['author'] = [
+				'@id' => SchemaHelpers::personId( $ctx ),
+			];
+		}
 
 		$node['publisher'] = [
 			'@id' => SchemaHelpers::publisherId( $this->settings ),
