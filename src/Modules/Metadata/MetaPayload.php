@@ -899,12 +899,13 @@ final class MetaPayload {
 				'schema'         => [
 					'type'       => 'object',
 					'properties' => [
-						'type'   => [ 'type' => 'string' ],
-						'fields' => [
+						'type'     => [ 'type' => 'string' ],
+						'disabled' => [ 'type' => 'boolean' ],
+						'fields'   => [
 							'type'                 => 'object',
 							'additionalProperties' => [ 'type' => 'string' ],
 						],
-						'faq'    => [
+						'faq'      => [
 							'type'                 => 'object',
 							'additionalProperties' => false,
 							'properties'           => [
@@ -921,7 +922,7 @@ final class MetaPayload {
 								],
 							],
 						],
-						'howto'  => [
+						'howto'    => [
 							'type'                 => 'object',
 							'additionalProperties' => false,
 							'properties'           => [
@@ -945,7 +946,10 @@ final class MetaPayload {
 								'cost'      => [ 'type' => 'string' ],
 							],
 						],
-						'custom' => [ 'type' => 'object' ],
+						'custom'   => [
+							'type'                 => [ 'object', 'array' ],
+							'additionalProperties' => true,
+						],
 					],
 				],
 				'flags'          => [

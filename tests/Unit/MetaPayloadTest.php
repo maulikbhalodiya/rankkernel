@@ -371,6 +371,28 @@ final class MetaPayloadTest extends TestCase {
 	}
 
 	/**
+	 * The persisted schema object always carries disabled; the effective REST
+	 * schema must declare it or WordPress prepare_value() returns null.
+	 */
+	public function test_rest_schema_declares_schema_disabled_boolean(): void {
+		$schema = MetaPayload::restSchema()['properties']['schema'];
+
+		$this->assertArrayHasKey( 'disabled', $schema['properties'] );
+		$this->assertSame( [ 'type' => 'boolean' ], $schema['properties']['disabled'] );
+	}
+
+	/**
+	 * Custom JSON-LD is intentionally flexible and may be an object or a list;
+	 * the schema must not let WordPress restrict it to an empty object.
+	 */
+	public function test_rest_schema_keeps_custom_json_ld_flexible(): void {
+		$custom = MetaPayload::restSchema()['properties']['schema']['properties']['custom'];
+
+		$this->assertSame( [ 'object', 'array' ], $custom['type'] );
+		$this->assertTrue( $custom['additionalProperties'] );
+	}
+
+	/**
 	 * Test defaults shape matches spec.
 	 */
 	public function test_defaults_shape_matches_spec(): void {

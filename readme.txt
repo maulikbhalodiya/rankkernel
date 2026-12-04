@@ -133,6 +133,7 @@ Uninstalling the plugin removes the plugin's own log tables and its transients. 
 * Social previews in the Classic Editor and block editor now follow the same image and card fallbacks as the frontend, including attachment identity and the sitewide default image.
 * Improved the snippet editor layout, tab labels, keyboard navigation and focus visibility, and corrected field label and help-text associations.
 * Article schema output no longer emits an invalid author reference when the corresponding author entity is unavailable.
+* Fixed schema-bearing metadata readback through the REST API so schema settings remain available after save and reload.
 * Social image attachment validation prevents mismatched image dimensions and alt text.
 * Hardened redirect CSV exports against spreadsheet formula triggers; spreadsheet application behavior remains application-dependent.
 * Improved WordPress.org listing content and expanded automated regression coverage.
