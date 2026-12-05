@@ -69,6 +69,14 @@ final class SettingsPageTest extends TestCase {
 				throw new \RuntimeException( 'wp_die' );
 			}
 		);
+		Functions\when( 'get_current_user_id' )->justReturn( 1 );
+		Functions\when( 'get_transient' )->justReturn( false );
+		Functions\when( 'wp_nonce_url' )->alias(
+			static function ( string $url ): string {
+				return $url . '&_wpnonce=valid';
+			}
+		);
+		Functions\when( 'wp_create_nonce' )->alias( static fn ( string $action ): string => 'valid-nonce' ); // phpcs:ignore Generic.CodeAnalysis.UnusedFunctionParameter.Found -- stub mirrors the WordPress wp_create_nonce signature.
 		Functions\when( 'submit_button' )->justReturn( '' );
 		Functions\when( 'checked' )->alias(
 			static fn ( mixed $a, mixed $b, bool $display = true ): string => ( (string) $a === (string) $b && '' !== (string) $a ) || ( true === $a && true === $b ) ? 'checked="checked"' : '' // phpcs:ignore Generic.CodeAnalysis.UnusedFunctionParameter.FoundAfterLastUsed -- stub mirrors the WordPress checked signature.
@@ -2254,5 +2262,495 @@ final class SettingsPageTest extends TestCase {
 		$this->assertIsArray( $saved );
 		$this->assertSame( '', $saved['social_default_image'] );
 		$this->assertSame( 0, $saved['social_default_image_id'] );
+	}
+	/**
+	 * Portable settings export requires the manage capability.
+	 */
+	public function test_transfer_export_requires_capability(): void {
+		$page = $this->makePage();
+
+		Functions\when( 'current_user_can' )->justReturn( false );
+		Functions\expect( 'update_option' )->never();
+		Functions\expect( 'check_admin_referer' )->never();
+		$_GET = [
+			'rk_transfer' => 'export',
+			'_wpnonce'    => 'valid',
+		];
+
+		$this->expectException( \RuntimeException::class );
+
+		ob_start();
+		try {
+			$page->maybeHandleSave();
+		} finally {
+			ob_end_clean();
+			$_GET = [];
+		}
+	}
+
+	/**
+	 * Portable settings export requires a valid nonce.
+	 */
+	public function test_transfer_export_requires_valid_nonce(): void {
+		$page = $this->makePage();
+
+		Functions\when( 'current_user_can' )->justReturn( true );
+		Functions\when( 'check_admin_referer' )->alias(
+			static function (): void {
+				wp_die( 'Bad nonce' );
+			}
+		);
+		Functions\expect( 'update_option' )->never();
+
+		$_SERVER['REQUEST_METHOD'] = 'GET';
+		$_GET                      = [
+			'rk_transfer' => 'export',
+			'_wpnonce'    => 'invalid',
+		];
+
+		$this->expectException( \RuntimeException::class );
+
+		ob_start();
+		try {
+			$page->maybeHandleSave();
+		} finally {
+			ob_end_clean();
+			$_GET = [];
+		}
+	}
+
+	/**
+	 * Portable settings export downloads only allowlisted fields.
+	 */
+	public function test_transfer_export_downloads_allowlisted_json(): void {
+		$store = [
+			'rankkernel_settings' => [
+				'title_template'   => 'Export %title%',
+				'webmaster_google' => 'SECRET-EXPORT',
+			],
+		];
+		$page  = $this->makePage();
+
+		Functions\when( 'get_option' )->alias(
+			static function ( string $key, mixed $fallback = false ) use ( $store ): mixed {
+				return $store[ $key ] ?? $fallback;
+			}
+		);
+		Functions\expect( 'update_option' )->never();
+		Functions\when( 'current_user_can' )->justReturn( true );
+		Functions\when( 'check_admin_referer' )->justReturn( 1 );
+		Functions\when( 'nocache_headers' )->justReturn( null );
+		Functions\when( 'wp_json_encode' )->alias(
+			static function ( mixed $data, int $options = 0 ): string {
+				$encoded = json_encode( $data, $options ); // phpcs:ignore WordPress.WP.AlternativeFunctions.json_encode_json_encode -- test stub, WordPress is not loaded in unit tests.
+
+				return is_string( $encoded ) ? $encoded : '';
+			}
+		);
+
+		$_SERVER['REQUEST_METHOD'] = 'GET';
+		$_GET                      = [
+			'rk_transfer' => 'export',
+			'_wpnonce'    => 'valid',
+		];
+
+		ob_start();
+		$page->maybeHandleSave();
+		$body = (string) ob_get_clean();
+		$_GET = [];
+
+		$decoded = json_decode( $body, true );
+		$this->assertIsArray( $decoded );
+		$this->assertSame( 'rankkernel-settings', $decoded['format'] );
+		$this->assertSame( 1, $decoded['format_version'] );
+		$this->assertSame( 'Export %title%', $decoded['settings']['general']['title_template'] );
+		$this->assertArrayNotHasKey( 'webmaster_google', $decoded['settings']['general'] );
+		$this->assertStringNotContainsString( 'SECRET-EXPORT', $body );
+	}
+
+	/**
+	 * Import validation without an uploaded file rejects without writes.
+	 */
+	public function test_transfer_validate_without_file_rejects_without_writes(): void {
+		$redirect = '';
+		Functions\when( 'current_user_can' )->justReturn( true );
+		Functions\when( 'check_admin_referer' )->justReturn( 1 );
+		Functions\when( 'admin_url' )->alias( static fn ( string $p = '' ): string => 'https://example.com/wp-admin/' . ltrim( $p, '/' ) );
+		Functions\when( 'wp_safe_redirect' )->alias(
+			static function ( string $url ) use ( &$redirect ): bool {
+				$redirect = $url;
+
+				return true;
+			}
+		);
+		Functions\expect( 'update_option' )->never();
+
+		$page = $this->makePage();
+
+		$_SERVER['REQUEST_METHOD'] = 'POST';
+		$_POST                     = [
+			'rk_transfer_validate' => '1',
+			'_wpnonce'             => 'valid',
+		];
+
+		ob_start();
+		$page->maybeHandleSave();
+		ob_end_clean();
+		$_POST = [];
+
+		$this->assertStringContainsString( 'rk_notice=transfer_invalid', $redirect );
+	}
+
+	/**
+	 * Import apply without a preview rejects without writes.
+	 */
+	public function test_transfer_apply_without_preview_rejects_without_writes(): void {
+		$transients = [];
+		Functions\when( 'get_transient' )->alias(
+			static function ( string $k ) use ( &$transients ): mixed {
+				return $transients[ $k ] ?? false;
+			}
+		);
+		Functions\when( 'set_transient' )->alias(
+			static function ( string $k, mixed $v ) use ( &$transients ): bool {
+				$transients[ $k ] = $v;
+
+				return true;
+			}
+		);
+		Functions\when( 'delete_transient' )->alias(
+			static function ( string $k ) use ( &$transients ): bool {
+				unset( $transients[ $k ] );
+
+				return true;
+			}
+		);
+		Functions\when( 'get_current_user_id' )->justReturn( 7 );
+		Functions\when( 'current_user_can' )->justReturn( true );
+		Functions\when( 'check_admin_referer' )->justReturn( 1 );
+		Functions\when( 'admin_url' )->alias( static fn ( string $p = '' ): string => 'https://example.com/wp-admin/' . ltrim( $p, '/' ) );
+		$redirect = '';
+		Functions\when( 'wp_safe_redirect' )->alias(
+			static function ( string $url ) use ( &$redirect ): bool {
+				$redirect = $url;
+
+				return true;
+			}
+		);
+		Functions\expect( 'update_option' )->never();
+
+		$page = $this->makePage();
+
+		$_SERVER['REQUEST_METHOD'] = 'POST';
+		$_POST                     = [
+			'rk_transfer_apply' => '1',
+			'_wpnonce'          => 'valid',
+		];
+
+		ob_start();
+		$page->maybeHandleSave();
+		ob_end_clean();
+		$_POST = [];
+
+		$this->assertStringContainsString( 'rk_notice=transfer_invalid', $redirect );
+	}
+
+	/**
+	 * A forged apply payload cannot inject settings outside the preview.
+	 */
+	public function test_transfer_apply_ignores_forged_posted_settings(): void {
+		$transients = [];
+		Functions\when( 'get_transient' )->alias(
+			static function ( string $k ) use ( &$transients ): mixed {
+				return $transients[ $k ] ?? false;
+			}
+		);
+		Functions\when( 'set_transient' )->alias(
+			static function ( string $k, mixed $v ) use ( &$transients ): bool {
+				$transients[ $k ] = $v;
+
+				return true;
+			}
+		);
+		Functions\when( 'delete_transient' )->alias(
+			static function ( string $k ) use ( &$transients ): bool {
+				unset( $transients[ $k ] );
+
+				return true;
+			}
+		);
+		Functions\when( 'get_current_user_id' )->justReturn( 7 );
+		Functions\when( 'current_user_can' )->justReturn( true );
+		Functions\when( 'check_admin_referer' )->justReturn( 1 );
+		Functions\when( 'admin_url' )->alias( static fn ( string $p = '' ): string => 'https://example.com/wp-admin/' . ltrim( $p, '/' ) );
+		$redirect = '';
+		Functions\when( 'wp_safe_redirect' )->alias(
+			static function ( string $url ) use ( &$redirect ): bool {
+				$redirect = $url;
+
+				return true;
+			}
+		);
+		Functions\when( 'wp_json_encode' )->alias(
+			static function ( mixed $data, int $options = 0 ): string {
+				$encoded = json_encode( $data, $options ); // phpcs:ignore WordPress.WP.AlternativeFunctions.json_encode_json_encode -- test stub, WordPress is not loaded in unit tests.
+
+				return is_string( $encoded ) ? $encoded : '';
+			}
+		);
+
+		$stored = [
+			'rankkernel_settings' => [ 'title_template' => 'Before apply' ],
+		];
+		Functions\when( 'get_option' )->alias(
+			static function ( string $key, mixed $fallback = false ) use ( &$stored ): mixed {
+				return $stored[ $key ] ?? $fallback;
+			}
+		);
+		Functions\when( 'update_option' )->alias(
+			static function ( string $key, mixed $value ) use ( &$stored ): bool {
+				$stored[ $key ] = $value;
+
+				return true;
+			}
+		);
+
+		$transfer = new \RankKernel\Settings\SettingsTransfer();
+		$preview  = $transfer->validate_json( '{"format":"rankkernel-settings","format_version":1,"settings":{"general":{"title_template":"Reviewed title"}}}' );
+		$this->assertTrue( $preview['valid'] );
+		$preview['dest_hash']                       = $transfer->destination_hash();
+		$transients['rankkernel_settings_import_7'] = $preview;
+
+		$page = new \RankKernel\Admin\SettingsPage(
+			new \RankKernel\Settings\SettingsStore(),
+			new \RankKernel\Modules\ModuleEnableMap()
+		);
+
+		$_SERVER['REQUEST_METHOD'] = 'POST';
+		$_POST                     = [
+			'rk_transfer_apply' => '1',
+			'_wpnonce'          => 'valid',
+			'settings'          => [
+				'general' => [
+					'title_template'   => 'Forged title',
+					'webmaster_google' => 'forged-secret',
+				],
+			],
+		];
+
+		ob_start();
+		$page->maybeHandleSave();
+		ob_end_clean();
+		$_POST = [];
+
+		$this->assertStringContainsString( 'rk_notice=transfer_applied', $redirect );
+		$this->assertSame( 'Reviewed title', $stored['rankkernel_settings']['title_template'] );
+		$this->assertSame( '', $stored['rankkernel_settings']['webmaster_google'] );
+		$this->assertStringNotContainsString( 'forged-secret', (string) wp_json_encode( $stored ) );
+	}
+
+	/**
+	 * A changed destination requires refreshed validation before apply.
+	 */
+	public function test_transfer_apply_detects_changed_destination(): void {
+		$transients = [];
+		Functions\when( 'get_transient' )->alias(
+			static function ( string $k ) use ( &$transients ): mixed {
+				return $transients[ $k ] ?? false;
+			}
+		);
+		Functions\when( 'set_transient' )->alias(
+			static function ( string $k, mixed $v ) use ( &$transients ): bool {
+				$transients[ $k ] = $v;
+
+				return true;
+			}
+		);
+		Functions\when( 'delete_transient' )->alias(
+			static function ( string $k ) use ( &$transients ): bool {
+				unset( $transients[ $k ] );
+
+				return true;
+			}
+		);
+		Functions\when( 'get_current_user_id' )->justReturn( 7 );
+		Functions\when( 'current_user_can' )->justReturn( true );
+		Functions\when( 'check_admin_referer' )->justReturn( 1 );
+		Functions\when( 'admin_url' )->alias( static fn ( string $p = '' ): string => 'https://example.com/wp-admin/' . ltrim( $p, '/' ) );
+		$redirect = '';
+		Functions\when( 'wp_safe_redirect' )->alias(
+			static function ( string $url ) use ( &$redirect ): bool {
+				$redirect = $url;
+
+				return true;
+			}
+		);
+		Functions\when( 'wp_json_encode' )->alias(
+			static function ( mixed $data, int $options = 0 ): string {
+				$encoded = json_encode( $data, $options ); // phpcs:ignore WordPress.WP.AlternativeFunctions.json_encode_json_encode -- test stub, WordPress is not loaded in unit tests.
+
+				return is_string( $encoded ) ? $encoded : '';
+			}
+		);
+
+		$stored = [
+			'rankkernel_settings' => [ 'title_template' => 'Before apply' ],
+		];
+		Functions\when( 'get_option' )->alias(
+			static function ( string $key, mixed $fallback = false ) use ( &$stored ): mixed {
+				return $stored[ $key ] ?? $fallback;
+			}
+		);
+		Functions\when( 'update_option' )->alias(
+			static function ( string $key, mixed $value ) use ( &$stored ): bool {
+				$stored[ $key ] = $value;
+
+				return true;
+			}
+		);
+
+		$transfer = new \RankKernel\Settings\SettingsTransfer();
+		$preview  = $transfer->validate_json( '{"format":"rankkernel-settings","format_version":1,"settings":{"general":{"title_template":"Reviewed title"}}}' );
+		$this->assertTrue( $preview['valid'] );
+		$preview['dest_hash']                       = 'stale-hash-does-not-match';
+		$transients['rankkernel_settings_import_7'] = $preview;
+
+		$page = new \RankKernel\Admin\SettingsPage(
+			new \RankKernel\Settings\SettingsStore(),
+			new \RankKernel\Modules\ModuleEnableMap()
+		);
+
+		$_SERVER['REQUEST_METHOD'] = 'POST';
+		$_POST                     = [
+			'rk_transfer_apply' => '1',
+			'_wpnonce'          => 'valid',
+		];
+
+		ob_start();
+		$page->maybeHandleSave();
+		ob_end_clean();
+		$_POST = [];
+
+		$this->assertStringContainsString( 'rk_notice=transfer_invalid', $redirect );
+		$this->assertSame( 'Before apply', $stored['rankkernel_settings']['title_template'] );
+	}
+
+	/**
+	 * A validated import applies and reports the real outcome.
+	 */
+	public function test_transfer_apply_persists_validated_settings(): void {
+		$transients = [];
+		Functions\when( 'get_transient' )->alias(
+			static function ( string $k ) use ( &$transients ): mixed {
+				return $transients[ $k ] ?? false;
+			}
+		);
+		Functions\when( 'set_transient' )->alias(
+			static function ( string $k, mixed $v ) use ( &$transients ): bool {
+				$transients[ $k ] = $v;
+
+				return true;
+			}
+		);
+		Functions\when( 'delete_transient' )->alias(
+			static function ( string $k ) use ( &$transients ): bool {
+				unset( $transients[ $k ] );
+
+				return true;
+			}
+		);
+		Functions\when( 'get_current_user_id' )->justReturn( 7 );
+		Functions\when( 'current_user_can' )->justReturn( true );
+		Functions\when( 'check_admin_referer' )->justReturn( 1 );
+		Functions\when( 'admin_url' )->alias( static fn ( string $p = '' ): string => 'https://example.com/wp-admin/' . ltrim( $p, '/' ) );
+		$redirect = '';
+		Functions\when( 'wp_safe_redirect' )->alias(
+			static function ( string $url ) use ( &$redirect ): bool {
+				$redirect = $url;
+
+				return true;
+			}
+		);
+		Functions\when( 'wp_json_encode' )->alias(
+			static function ( mixed $data, int $options = 0 ): string {
+				$encoded = json_encode( $data, $options ); // phpcs:ignore WordPress.WP.AlternativeFunctions.json_encode_json_encode -- test stub, WordPress is not loaded in unit tests.
+
+				return is_string( $encoded ) ? $encoded : '';
+			}
+		);
+
+		$stored = [
+			'rankkernel_settings' => [ 'title_template' => 'Before apply' ],
+		];
+		Functions\when( 'get_option' )->alias(
+			static function ( string $key, mixed $fallback = false ) use ( &$stored ): mixed {
+				return $stored[ $key ] ?? $fallback;
+			}
+		);
+		Functions\when( 'update_option' )->alias(
+			static function ( string $key, mixed $value ) use ( &$stored ): bool {
+				$stored[ $key ] = $value;
+
+				return true;
+			}
+		);
+
+		$transfer = new \RankKernel\Settings\SettingsTransfer();
+		$preview  = $transfer->validate_json( '{"format":"rankkernel-settings","format_version":1,"settings":{"general":{"title_template":"Reviewed title"}}}' );
+		$this->assertTrue( $preview['valid'] );
+		$preview['dest_hash']                       = $transfer->destination_hash();
+		$transients['rankkernel_settings_import_7'] = $preview;
+
+		$page = new \RankKernel\Admin\SettingsPage(
+			new \RankKernel\Settings\SettingsStore(),
+			new \RankKernel\Modules\ModuleEnableMap()
+		);
+
+		$_SERVER['REQUEST_METHOD'] = 'POST';
+		$_POST                     = [
+			'rk_transfer_apply' => '1',
+			'_wpnonce'          => 'valid',
+		];
+
+		ob_start();
+		$page->maybeHandleSave();
+		ob_end_clean();
+		$_POST = [];
+
+		$this->assertStringContainsString( 'rk_notice=transfer_applied', $redirect );
+		$this->assertSame( 'Reviewed title', $stored['rankkernel_settings']['title_template'] );
+	}
+
+	/**
+	 * The advanced section exposes the portable settings transfer controls.
+	 */
+	public function test_advanced_section_renders_transfer_controls(): void {
+		Functions\when( 'get_post_types' )->justReturn( [ 'post' => 'post' ] );
+		Functions\when( 'get_taxonomies' )->justReturn( [] );
+		Functions\when( 'get_object_taxonomies' )->justReturn( [] );
+		Functions\when( 'get_taxonomy' )->justReturn( false );
+		Functions\when( 'get_bloginfo' )->justReturn( 'Example Site' );
+		Functions\when( 'get_current_user_id' )->justReturn( 7 );
+		Functions\when( 'get_transient' )->justReturn( false );
+		Functions\when( 'wp_nonce_url' )->alias(
+			static function ( string $url ): string {
+				return $url . '&_wpnonce=valid';
+			}
+		);
+		Functions\when( 'wp_create_nonce' )->alias( static fn ( string $action ): string => 'valid-nonce' ); // phpcs:ignore Generic.CodeAnalysis.UnusedFunctionParameter.Found -- stub mirrors the WordPress wp_create_nonce signature.
+		Functions\when( 'wp_nonce_field' )->justReturn( '' );
+		Functions\when( 'checked' )->alias( static fn ( mixed $a, mixed $b, bool $display = true ): string => '' ); // phpcs:ignore Generic.CodeAnalysis.UnusedFunctionParameter.Found,Generic.CodeAnalysis.UnusedFunctionParameter.FoundAfterLastUsed -- stub mirrors the WordPress checked signature.
+
+		$_GET['section'] = 'advanced';
+
+		ob_start();
+		$this->makePage()->render();
+		$html = (string) ob_get_clean();
+		$_GET = [];
+
+		$this->assertStringContainsString( 'Export Settings', $html );
+		$this->assertStringContainsString( 'rk_transfer=export', $html );
+		$this->assertStringContainsString( 'rk_settings_file', $html );
+		$this->assertStringContainsString( 'rk_transfer_validate', $html );
 	}
 }

@@ -26,6 +26,7 @@ use RankKernel\Modules\Robots\RobotsDirectives;
 use RankKernel\Modules\Robots\RobotsSettings;
 use RankKernel\Modules\Sitemaps\Router;
 use RankKernel\Settings\SettingsStore;
+use RankKernel\Settings\SettingsTransfer;
 
 /**
  * Renders the RankKernel settings page and handles saves.
@@ -39,6 +40,11 @@ final class SettingsPage {
 	 * Hook suffix for the screen, used to gate asset loading.
 	 */
 	public const HOOK_SUFFIX = 'rankkernel_page_rankkernel-general';
+
+	/**
+	 * Nonce action for portable settings export and import.
+	 */
+	public const NONCE_TRANSFER = 'rankkernel_settings_transfer';
 
 	/**
 	 * Representative core block used for the robots.txt preview.
@@ -82,6 +88,7 @@ final class SettingsPage {
 	 * Runs on load-{page}, so wp_safe_redirect can still send headers.
 	 */
 	public function maybeHandleSave(): void {
+		$this->maybeHandleTransfer();
 		$this->partial = $this->partialRequest();
 
 		// phpcs:ignore WordPress.Security.NonceVerification.Missing -- delegates to handleSave which verifies capability plus nonce.
@@ -112,6 +119,100 @@ final class SettingsPage {
 		if ( ! defined( 'RANKKERNEL_TESTING' ) ) {
 			exit;
 		}
+	}
+
+	/**
+	 * Handle portable settings export and import requests.
+	 */
+	private function maybeHandleTransfer(): void {
+		// phpcs:ignore WordPress.Security.NonceVerification.Missing,WordPress.Security.NonceVerification.Recommended -- verified in requireTransferAccess.
+		$action = isset( $_GET['rk_transfer'] ) && is_string( $_GET['rk_transfer'] ) ? sanitize_key( wp_unslash( $_GET['rk_transfer'] ) ) : '';
+
+		if ( 'export' === $action ) {
+			$this->requireTransferAccess();
+			$document = ( new SettingsTransfer() )->export();
+			nocache_headers();
+			header( 'Content-Type: application/json; charset=utf-8' );
+			header( 'Content-Disposition: attachment; filename="rankkernel-settings-' . gmdate( 'Ymd-His' ) . '.json"' );
+			header( 'X-Content-Type-Options: nosniff' );
+			echo wp_json_encode( $document, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- JSON download body.
+			if ( ! defined( 'RANKKERNEL_TESTING' ) ) {
+				exit;
+			}
+			return;
+		}
+
+		// phpcs:ignore WordPress.Security.NonceVerification.Missing -- verified in requireTransferAccess.
+		$method = isset( $_SERVER['REQUEST_METHOD'] ) && is_string( $_SERVER['REQUEST_METHOD'] ) ? sanitize_text_field( wp_unslash( $_SERVER['REQUEST_METHOD'] ) ) : '';
+		if ( 'POST' !== $method ) {
+			return;
+		}
+
+		// phpcs:ignore WordPress.Security.NonceVerification.Missing -- verified in requireTransferAccess.
+		if ( isset( $_POST['rk_transfer_validate'] ) ) {
+			$this->requireTransferAccess();
+		// phpcs:ignore WordPress.Security.NonceVerification.Missing,WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- verified in requireTransferAccess; validated via is_uploaded_file, size cap and JSON parsing below.
+			$file = isset( $_FILES['rk_settings_file'] ) && is_array( $_FILES['rk_settings_file'] ) ? $_FILES['rk_settings_file'] : null;
+			$tmp  = is_array( $file ) && isset( $file['tmp_name'] ) && is_string( $file['tmp_name'] ) ? $file['tmp_name'] : '';
+			$size = is_array( $file ) && isset( $file['size'] ) ? (int) $file['size'] : 0;
+
+			if ( '' === $tmp || ! is_uploaded_file( $tmp ) || $size <= 0 || $size > SettingsTransfer::MAX_BYTES ) {
+				$this->redirectTo( admin_url( 'admin.php?page=rankkernel-general&section=advanced&rk_notice=transfer_invalid' ) );
+				return;
+			}
+
+			// phpcs:ignore WordPress.WP.AlternativeFunctions.file_get_contents_file_get_contents -- local uploaded temp file, not a remote URL.
+			$raw = file_get_contents( $tmp );
+			$res = is_string( $raw ) ? ( new SettingsTransfer() )->validate_json( $raw ) : [
+				'valid'    => false,
+				'errors'   => [ __( 'The settings file could not be read.', 'rankkernel' ) ],
+				'settings' => [],
+				'document' => null,
+			];
+			set_transient( 'rankkernel_settings_import_' . get_current_user_id(), $res, 10 * MINUTE_IN_SECONDS );
+			$transfer             = new SettingsTransfer();
+			$preview              = $res;
+			$preview['dest_hash'] = $res['valid'] ? $transfer->destination_hash() : '';
+			set_transient( 'rankkernel_settings_import_' . get_current_user_id(), $preview, 10 * MINUTE_IN_SECONDS );
+			$notice = $res['valid'] ? 'transfer_valid' : 'transfer_invalid';
+			$this->redirectTo( admin_url( 'admin.php?page=rankkernel-general&section=advanced&rk_notice=' . $notice ) );
+			return;
+		}
+
+		// phpcs:ignore WordPress.Security.NonceVerification.Missing -- verified in requireTransferAccess.
+		if ( isset( $_POST['rk_transfer_apply'] ) ) {
+			$this->requireTransferAccess();
+			$transfer    = new SettingsTransfer();
+			$key         = 'rankkernel_settings_import_' . get_current_user_id();
+			$preview     = get_transient( $key );
+			$res         = is_array( $preview ) ? $transfer->validate_document( $preview['document'] ?? null ) : [ 'valid' => false ];
+			$previewHash = is_array( $preview ) && isset( $preview['dest_hash'] ) ? (string) $preview['dest_hash'] : '';
+
+			if ( '' === $previewHash || ! hash_equals( $previewHash, $transfer->destination_hash() ) ) {
+				$res = [ 'valid' => false ];
+			}
+
+			if ( empty( $res['valid'] ) ) {
+				delete_transient( $key );
+				$this->redirectTo( admin_url( 'admin.php?page=rankkernel-general&section=advanced&rk_notice=transfer_invalid' ) );
+				return;
+			}
+
+			$result = $transfer->apply( $res['settings'] );
+			delete_transient( $key );
+			$notice = [] === $result['failed'] && [] === $result['not_attempted'] ? 'transfer_applied' : 'transfer_partial';
+			$this->redirectTo( admin_url( 'admin.php?page=rankkernel-general&section=advanced&rk_notice=' . $notice ) );
+		}
+	}
+
+	/**
+	 * Verify capability and transfer nonce.
+	 */
+	private function requireTransferAccess(): void {
+		if ( ! current_user_can( 'manage_options' ) ) {
+			wp_die( esc_html__( 'Sorry, you are not allowed to manage RankKernel settings.', 'rankkernel' ), '', [ 'response' => 403 ] );
+		}
+		check_admin_referer( self::NONCE_TRANSFER );
 	}
 
 	/**
@@ -379,6 +480,10 @@ final class SettingsPage {
 
 		// phpcs:ignore WordPress.Security.NonceVerification.Recommended -- read-only notice flag, sanitized below.
 		$htaccessNotice = isset( $_GET['rk_notice'] ) && is_string( $_GET['rk_notice'] ) ? sanitize_key( wp_unslash( $_GET['rk_notice'] ) ) : '';
+
+		// phpcs:ignore WordPress.Security.NonceVerification.Recommended -- read-only flag, sanitized below.
+		$transferNotice         = isset( $_GET['rk_notice'] ) && is_string( $_GET['rk_notice'] ) ? sanitize_key( wp_unslash( $_GET['rk_notice'] ) ) : '';
+		$settingsTransferNotice = in_array( $transferNotice, [ 'transfer_valid', 'transfer_invalid', 'transfer_applied', 'transfer_partial' ], true ) ? $transferNotice : '';
 
 		$settingsSections[] = [
 			'id'    => 'advanced',
