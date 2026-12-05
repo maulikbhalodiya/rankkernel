@@ -638,4 +638,49 @@ final class MonitorRepositoryTest extends TestCase {
 		$fresh = $this->repo->findByHash( $hash );
 		$this->assertSame( 999, (int) $fresh['hits'], 'After resetCache, lookup should query DB again' );
 	}
+
+	/**
+	 * Export batches cover the documented boundary matrix without duplication.
+	 *
+	 * @return void
+	 */
+	public function test_export_batches_cover_boundaries_without_duplicates(): void {
+		foreach ( [ 0, 1, 499, 500, 501, 1001 ] as $count ) {
+			$this->db->rows = [];
+			$expected       = [];
+
+			for ( $i = 1; $i <= $count; $i++ ) {
+				$expected[] = $this->db->seed(
+					[
+						'uri'           => '/batch-' . $i,
+						'hits'          => $i,
+						'created'       => '2026-01-01 00:00:00',
+						'last_accessed' => '2026-01-01 00:00:00',
+					]
+				);
+			}
+
+			$this->assertSame( $count, $this->repo->export_count(), 'export_count mismatch at ' . $count );
+
+			$ids    = [];
+			$offset = 0;
+
+			while ( $offset < $count ) {
+				$rows = $this->repo->export_batch( [], MonitorRepository::EXPORT_BATCH, $offset );
+				$this->assertNotEmpty( $rows, 'batch must not be empty at ' . $count );
+
+				foreach ( $rows as $row ) {
+					$ids[] = (int) $row['id'];
+				}
+
+				$offset += count( $rows );
+			}
+
+			$this->assertCount( $count, $ids, 'row count mismatch at ' . $count );
+			$this->assertCount( $count, array_unique( $ids ), 'duplicate ids at ' . $count );
+			sort( $ids );
+			sort( $expected );
+			$this->assertSame( $expected, $ids, 'id set mismatch at ' . $count );
+		}
+	}
 }

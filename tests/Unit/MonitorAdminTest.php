@@ -1310,4 +1310,80 @@ final class MonitorAdminTest extends TestCase {
 
 		$_GET = [];
 	}
+
+	/**
+	 * Export requires the management capability.
+	 */
+	public function test_export_without_capability_dies(): void {
+		Functions\when( 'current_user_can' )->justReturn( false );
+		Functions\expect( 'wp_die' )->once()->andReturnUsing(
+			static function (): void {
+				throw new \RuntimeException( 'wp_die' );
+			}
+		);
+		$_SERVER['REQUEST_METHOD'] = 'GET';
+		$_GET                      = [
+			'rk_action' => 'export',
+			'_wpnonce'  => 'valid',
+		];
+
+		ob_start();
+		try {
+			$this->expectException( \RuntimeException::class );
+			$this->makePage()->maybeHandleSave();
+		} finally {
+			ob_end_clean();
+			$_GET = [];
+		}
+	}
+
+	/**
+	 * Export rejects a bad nonce.
+	 */
+	public function test_export_with_bad_nonce_dies(): void {
+		$this->allowAccess();
+		Functions\when( 'check_admin_referer' )->alias(
+			static function (): void {
+				throw new \RuntimeException( 'bad nonce' );
+			}
+		);
+		$_SERVER['REQUEST_METHOD'] = 'GET';
+		$_GET                      = [
+			'rk_action' => 'export',
+			'_wpnonce'  => 'bad',
+		];
+
+		ob_start();
+		try {
+			$this->expectException( \RuntimeException::class );
+			$this->makePage()->maybeHandleSave();
+		} finally {
+			ob_end_clean();
+			$_GET = [];
+		}
+	}
+
+	/**
+	 * Array filter input is ignored rather than leaking into SQL or output.
+	 */
+	public function test_export_ignores_array_filter_input(): void {
+		$this->allowAccess();
+		$this->seedEntry( '/array-filter-safe' );
+		$_SERVER['REQUEST_METHOD'] = 'GET';
+		$_GET                      = [
+			'rk_action'  => 'export',
+			'_wpnonce'   => 'valid',
+			's'          => [ 'hostile' ],
+			'rk_orderby' => [ 'hostile' ],
+		];
+
+		ob_start();
+		$this->makePage()->maybeHandleSave();
+		$csv  = (string) ob_get_clean();
+		$_GET = [];
+
+		$this->assertStringContainsString( 'ID,URL,Hits,First Seen,Last Seen', $csv );
+		$this->assertStringContainsString( '/array-filter-safe', $csv );
+		$this->assertStringNotContainsString( 'hostile', $csv );
+	}
 }
