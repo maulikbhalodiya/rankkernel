@@ -426,7 +426,7 @@ final class CsvHandler {
 	 * @return string CSV document.
 	 */
 	public function export_csv( array $ids = [] ): string {
-		$lines  = [ $this->csv_line( self::HEADER ) ];
+		$lines  = [ self::csv_line( self::HEADER ) ];
 		$offset = 0;
 		$total  = $this->repository->export_count( $ids );
 
@@ -442,7 +442,7 @@ final class CsvHandler {
 					continue;
 				}
 
-				$lines[] = $this->csv_line( $this->export_cells( $row ) );
+				$lines[] = self::csv_line( $this->export_cells( $row ) );
 			}
 
 			$offset += count( $rows );
@@ -461,7 +461,7 @@ final class CsvHandler {
 	 * @param int[] $ids Optional row ids, all rows when empty.
 	 */
 	public function stream_csv( array $ids = [] ): void {
-		echo $this->csv_line( self::HEADER ) . "\n"; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- CSV bytes are the download body, escaping would corrupt the format.
+		echo self::csv_line( self::HEADER ) . "\n"; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- CSV bytes are the download body, escaping would corrupt the format.
 
 		$offset = 0;
 		$total  = $this->repository->export_count( $ids );
@@ -478,7 +478,7 @@ final class CsvHandler {
 					continue;
 				}
 
-				echo $this->csv_line( $this->export_cells( $row ) ) . "\n"; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- CSV bytes are the download body, escaping would corrupt the format.
+				echo self::csv_line( $this->export_cells( $row ) ) . "\n"; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- CSV bytes are the download body, escaping would corrupt the format.
 			}
 
 			$offset += count( $rows );
@@ -1037,7 +1037,7 @@ final class CsvHandler {
 	 * @param array<int, string> $fields Cell values in column order.
 	 * @return string Encoded line without the line ending.
 	 */
-	private function csv_line( array $fields ): string {
+	public static function csv_line( array $fields ): string {
 		$encoded = [];
 
 		foreach ( $fields as $field ) {

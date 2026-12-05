@@ -16,6 +16,7 @@ use RankKernel\Modules\ModuleEnableMap;
 use RankKernel\Modules\Monitor\Exclusions;
 use RankKernel\Modules\Monitor\MonitorRepository;
 use RankKernel\Modules\Monitor\MonitorSettings;
+use RankKernel\Modules\Redirects\CsvHandler;
 use RankKernel\Plugin;
 
 /**
@@ -62,6 +63,11 @@ final class NotFoundPage {
 	 * Nonce action for the settings form.
 	 */
 	private const NONCE_SETTINGS = 'rankkernel_404_settings';
+
+	/**
+	 * Nonce action for the CSV export link.
+	 */
+	public const NONCE_EXPORT = 'rankkernel_404_export';
 
 	/**
 	 * Usage percent where the informational notice appears.
@@ -176,6 +182,12 @@ final class NotFoundPage {
 
 		if ( 'delete' === $action ) {
 			$this->handleRowDelete();
+
+			return;
+		}
+
+		if ( 'export' === $action ) {
+			$this->handleExport();
 		}
 	}
 
@@ -306,6 +318,18 @@ final class NotFoundPage {
 		$advancedFields = $this->monitorSettings->isAdvancedFields();
 
 		$listFilters = $this->listFilters();
+
+		$exportUrl = wp_nonce_url(
+			$this->pageUrl(
+				[
+					'rk_action'  => 'export',
+					's'          => $listFilters['search'],
+					'rk_orderby' => $listFilters['orderby'],
+					'rk_order'   => strtolower( (string) $listFilters['order'] ),
+				]
+			),
+			self::NONCE_EXPORT
+		);
 
 		$listResult = $this->repository->paginate(
 			[
@@ -581,6 +605,78 @@ final class NotFoundPage {
 		}
 
 		$this->redirect( '&rk_notice=cleared' );
+	}
+
+	/**
+	 * Stream the current filtered log as a CSV download.
+	 *
+	 * Output happens on the load hook before any admin markup, so the response
+	 * is a clean attachment. Rows are read in bounded batches and stored data
+	 * is never changed. Formula-leading values pass through the same export
+	 * guard used by redirect exports.
+	 */
+	private function handleExport(): void {
+		$this->requireAccess( self::NONCE_EXPORT );
+
+		$filters = $this->listFilters();
+		unset( $filters['page'] );
+		$advanced = $this->monitorSettings->isAdvancedFields();
+		$filename = 'rankkernel-404-log-' . gmdate( 'Ymd-His' ) . '.csv';
+
+		if ( ! headers_sent() ) {
+			header( 'Content-Type: text/csv; charset=utf-8' );
+			header( 'Content-Disposition: attachment; filename="' . $filename . '"' );
+			header( 'Cache-Control: no-store, no-cache, must-revalidate, max-age=0' );
+			header( 'Pragma: no-cache' );
+			header( 'X-Content-Type-Options: nosniff' );
+		}
+
+		$header = [ __( 'ID', 'rankkernel' ), __( 'URL', 'rankkernel' ), __( 'Hits', 'rankkernel' ), __( 'First Seen', 'rankkernel' ), __( 'Last Seen', 'rankkernel' ) ];
+
+		if ( $advanced ) {
+			$header[] = __( 'Referer', 'rankkernel' );
+			$header[] = __( 'User Agent', 'rankkernel' );
+		}
+
+		echo CsvHandler::csv_line( $header ) . "\n"; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- CSV bytes are the download body, escaping would corrupt the format.
+
+		$offset = 0;
+		$total  = $this->repository->export_count( $filters );
+
+		while ( $offset < $total ) {
+			$rows = $this->repository->export_batch( $filters, MonitorRepository::EXPORT_BATCH, $offset );
+
+			if ( [] === $rows ) {
+				break;
+			}
+
+			foreach ( $rows as $row ) {
+				if ( ! is_array( $row ) ) {
+					continue;
+				}
+
+				$cells = [
+					(string) (int) ( $row['id'] ?? 0 ),
+					(string) ( $row['uri'] ?? '' ),
+					(string) (int) ( $row['hits'] ?? 0 ),
+					(string) ( $row['created'] ?? '' ),
+					(string) ( $row['last_accessed'] ?? '' ),
+				];
+
+				if ( $advanced ) {
+					$cells[] = (string) ( $row['referer'] ?? '' );
+					$cells[] = (string) ( $row['user_agent'] ?? '' );
+				}
+
+				echo CsvHandler::csv_line( $cells ) . "\n"; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- CSV bytes are the download body, escaping would corrupt the format.
+			}
+
+			$offset += count( $rows );
+		}
+
+		if ( ! defined( 'RANKKERNEL_TESTING' ) ) {
+			exit;
+		}
 	}
 
 	/**

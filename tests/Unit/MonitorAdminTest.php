@@ -1176,4 +1176,138 @@ final class MonitorAdminTest extends TestCase {
 
 		$this->assertStringContainsString( '_wpnonce=', $url );
 	}
+
+	/**
+	 * Export the filtered 404 log as CSV without exposing advanced columns.
+	 */
+	public function test_export_streams_filtered_rows_and_basic_columns_only(): void {
+		$page = $this->makePage();
+		$this->allowAccess();
+
+		$this->db->seed(
+			[
+				'uri'           => '/alpha',
+				'hits'          => 7,
+				'referer'       => 'https://referrer.example/alpha',
+				'user_agent'    => 'AlphaAgent',
+				'created'       => '2026-02-01 10:00:00',
+				'last_accessed' => '2026-02-02 11:00:00',
+			]
+		);
+		$this->db->seed(
+			[
+				'uri'  => '/beta',
+				'hits' => 2,
+			]
+		);
+
+		$_SERVER['REQUEST_METHOD'] = 'GET';
+		$_GET                      = [
+			'rk_action'  => 'export',
+			'_wpnonce'   => 'valid',
+			's'          => 'alpha',
+			'rk_orderby' => 'hits',
+			'rk_order'   => 'asc',
+		];
+
+		ob_start();
+		$page->maybeHandleSave();
+		$csv = (string) ob_get_clean();
+
+		$this->assertStringContainsString( 'ID,URL,Hits,First Seen,Last Seen', $csv );
+		$this->assertStringContainsString( '/alpha', $csv );
+		$this->assertStringNotContainsString( '/beta', $csv );
+		$this->assertStringNotContainsString( 'Referer', $csv );
+		$this->assertStringNotContainsString( 'User Agent', $csv );
+
+		$_GET = [];
+	}
+
+	/**
+	 * Export referer and user agent when advanced logging is enabled.
+	 */
+	public function test_export_includes_advanced_columns_when_enabled(): void {
+		$this->options['rankkernel_404_settings'] = array_merge(
+			(array) ( $this->options['rankkernel_404_settings'] ?? [] ),
+			[ 'advanced_fields' => true ]
+		);
+
+		$page = $this->makePage();
+		$this->allowAccess();
+		$this->db->seed(
+			[
+				'uri'        => '/advanced',
+				'hits'       => 3,
+				'referer'    => 'https://referrer.example/advanced',
+				'user_agent' => 'AdvancedAgent',
+			]
+		);
+
+		$_SERVER['REQUEST_METHOD'] = 'GET';
+		$_GET                      = [
+			'rk_action' => 'export',
+			'_wpnonce'  => 'valid',
+		];
+
+		ob_start();
+		$page->maybeHandleSave();
+		$csv = (string) ob_get_clean();
+
+		$this->assertStringContainsString( 'ID,URL,Hits,First Seen,Last Seen,Referer,User Agent', $csv );
+		$this->assertStringContainsString( 'https://referrer.example/advanced', $csv );
+		$this->assertStringContainsString( 'AdvancedAgent', $csv );
+
+		$_GET = [];
+	}
+
+	/**
+	 * The export action must not mutate stored rows.
+	 */
+	public function test_export_does_not_mutate_rows(): void {
+		$page = $this->makePage();
+		$this->allowAccess();
+		$this->db->seed(
+			[
+				'uri'  => '/unchanged',
+				'hits' => 4,
+			]
+		);
+		$before = $this->db->rows;
+
+		$_SERVER['REQUEST_METHOD'] = 'GET';
+		$_GET                      = [
+			'rk_action' => 'export',
+			'_wpnonce'  => 'valid',
+		];
+
+		ob_start();
+		$page->maybeHandleSave();
+		ob_end_clean();
+
+		$this->assertSame( $before, $this->db->rows );
+
+		$_GET = [];
+	}
+
+	/**
+	 * The page exposes an export link carrying the current filters and nonce.
+	 */
+	public function test_render_exposes_export_link_with_filters_and_nonce(): void {
+		$page = $this->makePage();
+
+		$_GET = [
+			's'          => 'needle',
+			'rk_orderby' => 'hits',
+			'rk_order'   => 'asc',
+		];
+
+		$html = $this->renderPage( $page );
+
+		$this->assertStringContainsString( 'rk_action=export', $html );
+		$this->assertStringContainsString( '_wpnonce=valid', $html );
+		$this->assertStringContainsString( 'rk_orderby=hits', $html );
+		$this->assertStringContainsString( 'rk_order=asc', $html );
+
+		$_GET = [];
+	}
 }

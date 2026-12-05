@@ -34,6 +34,7 @@
  * @var bool   $carriedMayLoop      Whether the carried loop check was inconclusive.
  * @var string $listSlug            Screen slug for the search form hidden field.
  * @var string $baseScreenUrl       Screen URL used by the clear and bulk forms.
+ * @var string $exportUrl            Nonced filtered CSV export URL.
  * @var string $searchFormUrl       Admin URL used by the list search form.
  * @var int    $summaryCount        Tracked address count.
  * @var int    $summaryMax          Configured maximum entries.
@@ -223,6 +224,7 @@ $rkChainLinks = '' !== $carriedChain ? explode( ' → ', $carriedChain ) : [];
 			<p class="rk-ui-sub"><?php echo esc_html__( 'See which missing pages visitors hit, then turn the busy ones into redirects. Oldest entries prune automatically.', 'rankkernel' ); ?></p>
 		</div>
 		<div class="rk-ui-page-header-actions">
+			<a class="rk-ui-btn" href="<?php echo esc_url( $exportUrl ); ?>"><span class="rk-icon" aria-hidden="true">download</span><?php echo esc_html__( 'Export CSV', 'rankkernel' ); ?></a>
 			<?php
 			/*
 			 * Clearing the log destroys every entry, so the control carries

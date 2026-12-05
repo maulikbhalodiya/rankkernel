@@ -31,6 +31,11 @@ final class MonitorRepository {
 	public const QUERY_FAILED = -1;
 
 	/**
+	 * Rows read per export batch.
+	 */
+	public const EXPORT_BATCH = 500;
+
+	/**
 	 * Sortable columns for paginated lists.
 	 *
 	 * @var string[]
@@ -352,6 +357,61 @@ final class MonitorRepository {
 			'page'     => $page,
 			'per_page' => $perPage,
 		];
+	}
+
+	/**
+	 * Count rows for an export under the same filters as the list.
+	 *
+	 * @param array<string, mixed> $filters Search and min_hits.
+	 * @return int Matching row count.
+	 */
+	public function export_count( array $filters = [] ): int {
+		return $this->count( $filters );
+	}
+
+	/**
+	 * Read one bounded export batch without mutating stored rows.
+	 *
+	 * @param array<string, mixed> $filters Search, min_hits, orderby, order.
+	 * @param int                  $limit   Batch size, capped at EXPORT_BATCH.
+	 * @param int                  $offset  Zero-based offset.
+	 * @return array<int, array<string, mixed>> Rows.
+	 */
+	public function export_batch( array $filters = [], int $limit = self::EXPORT_BATCH, int $offset = 0 ): array {
+		$db = $this->connection();
+
+		if ( null === $db ) {
+			return [];
+		}
+
+		$orderby = (string) ( $filters['orderby'] ?? 'last_accessed' );
+
+		if ( ! in_array( $orderby, self::ORDERABLE, true ) ) {
+			$orderby = 'last_accessed';
+		}
+
+		$order = strtoupper( (string) ( $filters['order'] ?? 'DESC' ) );
+
+		if ( 'ASC' !== $order && 'DESC' !== $order ) {
+			$order = 'DESC';
+		}
+
+		$limit  = max( 1, min( self::EXPORT_BATCH, $limit ) );
+		$offset = max( 0, $offset );
+		$table  = LogTable::name();
+		$where  = $this->filteredWhere( $filters );
+		$tie    = 'id' === $orderby ? '' : ', `id` ASC';
+		$args   = array_merge( [ "SELECT * FROM `{$table}` {$where[0]} ORDER BY `{$orderby}` {$order}{$tie} LIMIT %d OFFSET %d" ], $where[1], [ $limit, $offset ] );
+
+		// Custom log tables have no core API; order column is whitelisted and values pass through prepare unpacking.
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.PreparedSQL.NotPrepared
+		$rows = $db->get_results( $db->prepare( ...$args ), ARRAY_A );
+
+		if ( ! is_array( $rows ) ) {
+			return [];
+		}
+
+		return array_values( array_filter( $rows, 'is_array' ) );
 	}
 
 	/**
