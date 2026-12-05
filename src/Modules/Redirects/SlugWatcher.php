@@ -15,20 +15,21 @@ defined( 'ABSPATH' ) || exit;
 /**
  * Watches post updates and keeps old addresses working.
  *
- * Hooks post_updated for posts and pages. When the slug actually changed, it
- * creates one exact 301 from the old permalink path to the new permalink
- * path through the normal pipeline: duplicate detection, loop detection, and
- * chain shortening. Revisions, autosaves, unchanged slugs, and other post
- * types are ignored. The RedirectsSettings auto slug redirect flag disables
- * the watcher entirely.
+ * Hooks post_updated for posts, pages and other publicly viewable post types.
+ * When the slug actually changed, it creates one exact 301 from the old
+ * permalink path to the new permalink path through the normal pipeline:
+ * duplicate detection, loop detection, and chain shortening. Revisions,
+ * autosaves, attachments, non-viewable post types and unchanged slugs are
+ * ignored. The RedirectsSettings auto slug redirect flag disables the watcher
+ * entirely.
  */
 final class SlugWatcher {
 	/**
-	 * Post types covered in v1.
+	 * Internal post types that must never receive public redirects.
 	 *
 	 * @var string[]
 	 */
-	private const TYPES = [ 'post', 'page' ];
+	private const EXCLUDED_TYPES = [ 'attachment', 'revision' ];
 
 	/**
 	 * Hidden post metadata mapping owned redirect ids to persisted fingerprints.
@@ -123,7 +124,7 @@ final class SlugWatcher {
 
 		$type = (string) ( $post->post_type ?? '' );
 
-		if ( ! in_array( $type, self::TYPES, true ) ) {
+		if ( ! $this->is_supported_type( $type ) ) {
 			return;
 		}
 
@@ -147,7 +148,7 @@ final class SlugWatcher {
 		if ( function_exists( 'get_post_type' ) ) {
 			$type = (string) get_post_type( $postId );
 
-			if ( ! in_array( $type, self::TYPES, true ) ) {
+			if ( ! $this->is_supported_type( $type ) ) {
 				return;
 			}
 		}
@@ -156,10 +157,11 @@ final class SlugWatcher {
 	}
 
 	/**
-	 * Create one 301 when a post or page slug actually changed.
+	 * Create one 301 when a supported post type slug actually changed.
 	 *
 	 * Skips when the auto slug setting is off, when the writer lacks the
-	 * capability, when the post type is outside posts and pages, when the
+	 * capability, when the post type is not a post, page or viewable custom
+	 * type, when the
 	 * result is not published, for revisions and autosaves, when the slug is
 	 * unchanged, when the source is already redirected, when the new rule
 	 * would resolve to itself, when the exact rule budget is full, and when
@@ -197,7 +199,7 @@ final class SlugWatcher {
 
 		$type = (string) ( $after['post_type'] ?? '' );
 
-		if ( ! in_array( $type, self::TYPES, true ) ) {
+		if ( ! $this->is_supported_type( $type ) ) {
 			return false;
 		}
 
@@ -533,6 +535,28 @@ final class SlugWatcher {
 			'is_active'   => (int) $values['is_active'],
 			'created'     => $created,
 		];
+	}
+
+	/**
+	 * Whether a post type is eligible for automatic public redirects.
+	 *
+	 * Posts and pages keep their established behavior. Other post types must
+	 * be publicly viewable, which excludes admin-only and REST-only types.
+	 * Attachments and revisions are always excluded.
+	 *
+	 * @param string $type Post type slug.
+	 * @return bool True when the type is eligible.
+	 */
+	private function is_supported_type( string $type ): bool {
+		if ( 'post' === $type || 'page' === $type ) {
+			return true;
+		}
+
+		if ( '' === $type || in_array( $type, self::EXCLUDED_TYPES, true ) ) {
+			return false;
+		}
+
+		return function_exists( 'is_post_type_viewable' ) && (bool) is_post_type_viewable( $type );
 	}
 
 	/**

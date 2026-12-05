@@ -75,6 +75,20 @@ final class RedirectsSlugWatcherTest extends TestCase {
 	private array $postMeta = [];
 
 	/**
+	 * Viewable post type fixture map.
+	 *
+	 * @var array<string, bool>
+	 */
+	private array $viewableTypes = [];
+
+	/**
+	 * Optional permalink templates keyed by post type.
+	 *
+	 * @var array<string, string>
+	 */
+	private array $permalinks = [];
+
+	/**
 	 * Whether post metadata writes fail.
 	 *
 	 * @var bool
@@ -114,6 +128,11 @@ final class RedirectsSlugWatcherTest extends TestCase {
 		$this->isAutosave     = false;
 		$this->hooks          = [];
 		$this->postMeta       = [];
+		$this->viewableTypes  = [
+			'post' => true,
+			'page' => true,
+		];
+		$this->permalinks     = [];
 		$this->failMetaWrites = false;
 		$this->metaWrites     = 0;
 		$this->metaDeletes    = 0;
@@ -148,12 +167,20 @@ final class RedirectsSlugWatcherTest extends TestCase {
 			}
 		);
 		Functions\when( 'get_permalink' )->alias(
-			static function ( mixed $post ): string {
+			function ( mixed $post ): string {
 				$arr  = is_object( $post ) ? (array) $post : [];
 				$slug = (string) ( $arr['post_name'] ?? '' );
+				$type = (string) ( $arr['post_type'] ?? 'post' );
+
+				if ( isset( $this->permalinks[ $type ] ) ) {
+					return sprintf( $this->permalinks[ $type ], $slug );
+				}
 
 				return 'https://example.com/' . $slug . '/';
 			}
+		);
+		Functions\when( 'is_post_type_viewable' )->alias(
+			fn ( string $type ): bool => $this->viewableTypes[ $type ] ?? false
 		);
 		Functions\when( 'wp_is_post_revision' )->alias( fn (): bool => $this->isRevision );
 		Functions\when( 'wp_is_post_autosave' )->alias( fn (): bool => $this->isAutosave );
@@ -534,6 +561,116 @@ final class RedirectsSlugWatcherTest extends TestCase {
 		}
 
 		$this->assertSame( [], $this->db->rows );
+	}
+
+	/**
+	 * Test viewable custom post type slug changes create a full-path redirect.
+	 */
+	public function test_creates_redirect_for_viewable_custom_post_type(): void {
+		$this->viewableTypes['project'] = true;
+		$this->permalinks['project']    = 'https://example.com/projects/%s/';
+
+		$created = $this->makeWatcher()->handle_post_updated(
+			5,
+			$this->makePost( 'new-project', 'project' ),
+			$this->makePost( 'old-project', 'project' )
+		);
+
+		$this->assertTrue( $created );
+		$this->assertCount( 1, $this->db->rows );
+		$this->assertSame( '/projects/old-project', $this->db->rows[1]['source'] );
+		$this->assertSame( '/projects/new-project', $this->db->rows[1]['target'] );
+	}
+
+	/**
+	 * Test non-viewable custom post types remain excluded.
+	 */
+	public function test_non_viewable_custom_post_type_is_ignored(): void {
+		$this->viewableTypes['project'] = false;
+		$this->permalinks['project']    = 'https://example.com/projects/%s/';
+
+		$created = $this->makeWatcher()->handle_post_updated(
+			5,
+			$this->makePost( 'new-project', 'project' ),
+			$this->makePost( 'old-project', 'project' )
+		);
+
+		$this->assertFalse( $created );
+		$this->assertSame( [], $this->db->rows );
+	}
+
+	/**
+	 * Test attachments are excluded even if a fixture marks them viewable.
+	 */
+	public function test_attachment_is_never_eligible(): void {
+		$this->viewableTypes['attachment'] = true;
+
+		$created = $this->makeWatcher()->handle_post_updated(
+			5,
+			$this->makePost( 'new-image', 'attachment' ),
+			$this->makePost( 'old-image', 'attachment' )
+		);
+
+		$this->assertFalse( $created );
+		$this->assertSame( [], $this->db->rows );
+	}
+
+	/**
+	 * Test unchanged query-string permalinks do not create a rule.
+	 */
+	public function test_unchanged_effective_permalink_is_ignored(): void {
+		$this->viewableTypes['project'] = true;
+		$this->permalinks['project']    = 'https://example.com/?p=5';
+
+		$created = $this->makeWatcher()->handle_post_updated(
+			5,
+			$this->makePost( 'new-project', 'project' ),
+			$this->makePost( 'old-project', 'project' )
+		);
+
+		$this->assertFalse( $created );
+		$this->assertSame( [], $this->db->rows );
+	}
+
+	/**
+	 * Test cleanup applies to supported custom post types too.
+	 */
+	public function test_viewable_custom_post_type_cleanup_removes_owned_rule(): void {
+		$this->viewableTypes['project'] = true;
+		$this->permalinks['project']    = 'https://example.com/projects/%s/';
+
+		$created = $this->makeWatcher()->handle_post_updated(
+			5,
+			$this->makePost( 'new-project', 'project' ),
+			$this->makePost( 'old-project', 'project' )
+		);
+
+		$this->assertTrue( $created );
+		$this->transition( 'draft', 'publish', $this->makePost( 'new-project', 'project', 'draft' ) );
+
+		$this->assertSame( [], $this->db->rows );
+		$this->assertSame( [], $this->registry() );
+	}
+
+	/**
+	 * Test permanent deletion cleans owned rules for viewable custom types.
+	 */
+	public function test_viewable_custom_post_type_delete_removes_owned_rule(): void {
+		$this->viewableTypes['project'] = true;
+		$this->permalinks['project']    = 'https://example.com/projects/%s/';
+
+		$created = $this->makeWatcher()->handle_post_updated(
+			5,
+			$this->makePost( 'new-project', 'project' ),
+			$this->makePost( 'old-project', 'project' )
+		);
+
+		$this->assertTrue( $created );
+		Functions\when( 'get_post_type' )->justReturn( 'project' );
+		$this->deletePost();
+
+		$this->assertSame( [], $this->db->rows );
+		$this->assertSame( [], $this->registry() );
 	}
 
 	/**
