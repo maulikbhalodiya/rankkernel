@@ -1176,4 +1176,312 @@ final class MonitorAdminTest extends TestCase {
 
 		$this->assertStringContainsString( '_wpnonce=', $url );
 	}
+
+	/**
+	 * Export the filtered 404 log as CSV without exposing advanced columns.
+	 */
+	public function test_export_streams_filtered_rows_and_basic_columns_only(): void {
+		$page = $this->makePage();
+		$this->allowAccess();
+
+		$this->db->seed(
+			[
+				'uri'           => '/alpha',
+				'hits'          => 7,
+				'referer'       => 'https://referrer.example/alpha',
+				'user_agent'    => 'AlphaAgent',
+				'created'       => '2026-02-01 10:00:00',
+				'last_accessed' => '2026-02-02 11:00:00',
+			]
+		);
+		$this->db->seed(
+			[
+				'uri'  => '/beta',
+				'hits' => 2,
+			]
+		);
+
+		$_SERVER['REQUEST_METHOD'] = 'GET';
+		$_GET                      = [
+			'rk_action'  => 'export',
+			'_wpnonce'   => 'valid',
+			's'          => 'alpha',
+			'rk_orderby' => 'hits',
+			'rk_order'   => 'asc',
+		];
+
+		ob_start();
+		$page->maybeHandleSave();
+		$csv = (string) ob_get_clean();
+
+		$this->assertStringContainsString( 'ID,URL,Hits,First Seen,Last Seen', $csv );
+		$this->assertStringContainsString( '/alpha', $csv );
+		$this->assertStringNotContainsString( '/beta', $csv );
+		$this->assertStringNotContainsString( 'Referer', $csv );
+		$this->assertStringNotContainsString( 'User Agent', $csv );
+
+		$_GET = [];
+	}
+
+	/**
+	 * Export referer and user agent when advanced logging is enabled.
+	 */
+	public function test_export_includes_advanced_columns_when_enabled(): void {
+		$this->options['rankkernel_404_settings'] = array_merge(
+			(array) ( $this->options['rankkernel_404_settings'] ?? [] ),
+			[ 'advanced_fields' => true ]
+		);
+
+		$page = $this->makePage();
+		$this->allowAccess();
+		$this->db->seed(
+			[
+				'uri'        => '/advanced',
+				'hits'       => 3,
+				'referer'    => 'https://referrer.example/advanced',
+				'user_agent' => 'AdvancedAgent',
+			]
+		);
+
+		$_SERVER['REQUEST_METHOD'] = 'GET';
+		$_GET                      = [
+			'rk_action' => 'export',
+			'_wpnonce'  => 'valid',
+		];
+
+		ob_start();
+		$page->maybeHandleSave();
+		$csv = (string) ob_get_clean();
+
+		$this->assertStringContainsString( 'ID,URL,Hits,First Seen,Last Seen,Referer,User Agent', $csv );
+		$this->assertStringContainsString( 'https://referrer.example/advanced', $csv );
+		$this->assertStringContainsString( 'AdvancedAgent', $csv );
+
+		$_GET = [];
+	}
+
+	/**
+	 * The export action must not mutate stored rows.
+	 */
+	public function test_export_does_not_mutate_rows(): void {
+		$page = $this->makePage();
+		$this->allowAccess();
+		$this->db->seed(
+			[
+				'uri'  => '/unchanged',
+				'hits' => 4,
+			]
+		);
+		$before = $this->db->rows;
+
+		$_SERVER['REQUEST_METHOD'] = 'GET';
+		$_GET                      = [
+			'rk_action' => 'export',
+			'_wpnonce'  => 'valid',
+		];
+
+		ob_start();
+		$page->maybeHandleSave();
+		ob_end_clean();
+
+		$this->assertSame( $before, $this->db->rows );
+
+		$_GET = [];
+	}
+
+	/**
+	 * The page exposes an export link carrying the current filters and nonce.
+	 */
+	public function test_render_exposes_export_link_with_filters_and_nonce(): void {
+		$page = $this->makePage();
+
+		$_GET = [
+			's'          => 'needle',
+			'rk_orderby' => 'hits',
+			'rk_order'   => 'asc',
+		];
+
+		$html = $this->renderPage( $page );
+
+		$this->assertStringContainsString( 'rk_action=export', $html );
+		$this->assertStringContainsString( '_wpnonce=valid', $html );
+		$this->assertStringContainsString( 'rk_orderby=hits', $html );
+		$this->assertStringContainsString( 'rk_order=asc', $html );
+
+		$_GET = [];
+	}
+
+	/**
+	 * Export requires the management capability.
+	 */
+	public function test_export_without_capability_dies(): void {
+		Functions\when( 'current_user_can' )->justReturn( false );
+		Functions\expect( 'wp_die' )->once()->andReturnUsing(
+			static function (): void {
+				throw new \RuntimeException( 'wp_die' );
+			}
+		);
+		$_SERVER['REQUEST_METHOD'] = 'GET';
+		$_GET                      = [
+			'rk_action' => 'export',
+			'_wpnonce'  => 'valid',
+		];
+
+		ob_start();
+		try {
+			$this->expectException( \RuntimeException::class );
+			$this->makePage()->maybeHandleSave();
+		} finally {
+			ob_end_clean();
+			$_GET = [];
+		}
+	}
+
+	/**
+	 * Export rejects a bad nonce.
+	 */
+	public function test_export_with_bad_nonce_dies(): void {
+		$this->allowAccess();
+		Functions\when( 'check_admin_referer' )->alias(
+			static function (): void {
+				throw new \RuntimeException( 'bad nonce' );
+			}
+		);
+		$_SERVER['REQUEST_METHOD'] = 'GET';
+		$_GET                      = [
+			'rk_action' => 'export',
+			'_wpnonce'  => 'bad',
+		];
+
+		ob_start();
+		try {
+			$this->expectException( \RuntimeException::class );
+			$this->makePage()->maybeHandleSave();
+		} finally {
+			ob_end_clean();
+			$_GET = [];
+		}
+	}
+
+	/**
+	 * Array filter input is ignored rather than leaking into SQL or output.
+	 */
+	public function test_export_ignores_array_filter_input(): void {
+		$this->allowAccess();
+		$this->seedEntry( '/array-filter-safe' );
+		$_SERVER['REQUEST_METHOD'] = 'GET';
+		$_GET                      = [
+			'rk_action'  => 'export',
+			'_wpnonce'   => 'valid',
+			's'          => [ 'hostile' ],
+			'rk_orderby' => [ 'hostile' ],
+		];
+
+		ob_start();
+		$this->makePage()->maybeHandleSave();
+		$csv  = (string) ob_get_clean();
+		$_GET = [];
+
+		$this->assertStringContainsString( 'ID,URL,Hits,First Seen,Last Seen', $csv );
+		$this->assertStringContainsString( '/array-filter-safe', $csv );
+		$this->assertStringNotContainsString( 'hostile', $csv );
+	}
+
+	/**
+	 * A failed export count redirects with an error and no CSV body.
+	 */
+	public function test_export_failed_count_redirects_with_error(): void {
+		$page = $this->makePage();
+		$this->allowAccess();
+		$this->seedEntry( '/export-fail-count' );
+		$this->db->failSelects = true;
+
+		$_SERVER['REQUEST_METHOD'] = 'GET';
+		$_GET                      = [
+			'rk_action' => 'export',
+			'_wpnonce'  => 'valid',
+		];
+
+		ob_start();
+		$page->maybeHandleSave();
+		$csv = (string) ob_get_clean();
+
+		$this->assertStringContainsString( 'rk_error=export_failed', $this->lastRedirect );
+		$this->assertSame( '', $csv );
+
+		$_GET = [];
+	}
+
+	/**
+	 * A failed later batch redirects instead of delivering a truncated file.
+	 */
+	public function test_export_failed_second_batch_redirects_with_error(): void {
+		for ( $i = 1; $i <= 501; $i++ ) {
+			$this->db->seed(
+				[
+					'uri'           => '/export-fail-' . $i,
+					'uri_hash'      => hash( 'sha256', '/export-fail-' . $i ),
+					'created'       => '2026-01-01 00:00:00',
+					'last_accessed' => '2026-01-01 00:00:00',
+				]
+			);
+		}
+
+		$page = $this->makePage();
+		$this->allowAccess();
+
+		$_SERVER['REQUEST_METHOD'] = 'GET';
+		$_GET                      = [
+			'rk_action' => 'export',
+			'_wpnonce'  => 'valid',
+		];
+
+		$this->db->selectCalls        = 0;
+		$this->db->failSelectFromCall = 3;
+
+		ob_start();
+		$page->maybeHandleSave();
+		$csv = (string) ob_get_clean();
+
+		// Select call 1 is the count, call 2 the first batch; the failure
+		// lands on the second batch, so no attachment may be sent.
+		$this->assertStringContainsString( 'rk_error=export_failed', $this->lastRedirect );
+		$this->assertSame( '', $csv );
+
+		$_GET = [];
+	}
+
+	/**
+	 * An export beyond the row cap redirects instead of truncating silently.
+	 */
+	public function test_export_beyond_row_cap_redirects_with_error(): void {
+		for ( $i = 1; $i <= MonitorRepository::EXPORT_MAX_ROWS + 1; $i++ ) {
+			$this->db->seed(
+				[
+					'uri'           => '/export-cap-' . $i,
+					'uri_hash'      => hash( 'sha256', '/export-cap-' . $i ),
+					'created'       => '2026-01-01 00:00:00',
+					'last_accessed' => '2026-01-01 00:00:00',
+				]
+			);
+		}
+
+		$page = $this->makePage();
+		$this->allowAccess();
+
+		$_SERVER['REQUEST_METHOD'] = 'GET';
+		$_GET                      = [
+			'rk_action' => 'export',
+			'_wpnonce'  => 'valid',
+		];
+
+		ob_start();
+		$page->maybeHandleSave();
+		$csv = (string) ob_get_clean();
+
+		$this->assertStringContainsString( 'rk_error=export_too_large', $this->lastRedirect );
+		$this->assertSame( '', $csv );
+
+		$_GET = [];
+	}
 }
