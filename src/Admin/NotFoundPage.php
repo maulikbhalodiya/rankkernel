@@ -263,9 +263,11 @@ final class NotFoundPage {
 		$error = isset( $_GET['rk_error'] ) && is_string( $_GET['rk_error'] ) ? sanitize_key( (string) wp_unslash( $_GET['rk_error'] ) ) : '';
 
 		$errorMessages = [
-			'not_found'   => __( 'That 404 entry no longer exists.', 'rankkernel' ),
-			'save_failed' => __( 'The action could not be completed. Please try again.', 'rankkernel' ),
-			'bulk_none'   => __( 'Choose at least one entry and the delete action.', 'rankkernel' ),
+			'not_found'        => __( 'That 404 entry no longer exists.', 'rankkernel' ),
+			'save_failed'      => __( 'The action could not be completed. Please try again.', 'rankkernel' ),
+			'bulk_none'        => __( 'Choose at least one entry and the delete action.', 'rankkernel' ),
+			'export_failed'    => __( 'The CSV export could not be completed because a database read failed. No file was downloaded; please try again.', 'rankkernel' ),
+			'export_too_large' => __( 'The CSV export is too large to download safely. Narrow the results with search and try again.', 'rankkernel' ),
 		];
 
 		$noticeError = isset( $errorMessages[ $error ] ) ? $errorMessages[ $error ] : '';
@@ -610,10 +612,13 @@ final class NotFoundPage {
 	/**
 	 * Stream the current filtered log as a CSV download.
 	 *
-	 * Output happens on the load hook before any admin markup, so the response
-	 * is a clean attachment. Rows are read in bounded batches and stored data
-	 * is never changed. Formula-leading values pass through the same export
-	 * guard used by redirect exports.
+	 * The full document is generated into a bounded temporary stream before
+	 * any success headers are sent, so a failed count or batch query reports
+	 * an error instead of delivering a truncated file as a success. Rows are
+	 * read in bounded batches and stored data is never changed.
+	 * Formula-leading values pass through the same export guard used by
+	 * redirect exports. Concurrent inserts or deletes remain a live report,
+	 * not an exact snapshot.
 	 */
 	private function handleExport(): void {
 		$this->requireAccess( self::NONCE_EXPORT );
@@ -623,14 +628,72 @@ final class NotFoundPage {
 		$advanced = $this->monitorSettings->isAdvancedFields();
 		$filename = 'rankkernel-404-log-' . gmdate( 'Ymd-His' ) . '.csv';
 
+		$stream = fopen( 'php://temp', 'w+b' ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fopen -- php://temp stream, not a filesystem path WP_Filesystem can address.
+
+		if ( false === $stream ) {
+			$this->redirect( '&rk_error=export_failed' );
+
+			return;
+		}
+
+		$result = $this->writeExportCsv( $stream, $filters, $advanced );
+
+		if ( 'too_large' === $result ) {
+			fclose( $stream ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fclose -- php://temp stream, not a filesystem path WP_Filesystem can address.
+			$this->redirect( '&rk_error=export_too_large' );
+
+			return;
+		}
+
+		if ( 'ok' !== $result ) {
+			fclose( $stream ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fclose -- php://temp stream, not a filesystem path WP_Filesystem can address.
+			$this->redirect( '&rk_error=export_failed' );
+
+			return;
+		}
+
+		$size = ftell( $stream );
+
+		if ( false === $size ) {
+			fclose( $stream ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fclose -- php://temp stream, not a filesystem path WP_Filesystem can address.
+			$this->redirect( '&rk_error=export_failed' );
+
+			return;
+		}
+
+		rewind( $stream );
+
 		if ( ! headers_sent() ) {
 			header( 'Content-Type: text/csv; charset=utf-8' );
 			header( 'Content-Disposition: attachment; filename="' . $filename . '"' );
 			header( 'Cache-Control: no-store, no-cache, must-revalidate, max-age=0' );
 			header( 'Pragma: no-cache' );
 			header( 'X-Content-Type-Options: nosniff' );
+			header( 'Content-Length: ' . $size );
 		}
 
+		fpassthru( $stream );
+		fclose( $stream ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fclose -- php://temp stream, not a filesystem path WP_Filesystem can address.
+
+		if ( ! defined( 'RANKKERNEL_TESTING' ) ) {
+			exit;
+		}
+	}
+
+	/**
+	 * Generate the filtered export document into an open stream.
+	 *
+	 * Returns false without emitting output when the count or any batch
+	 * fails, when the result exceeds the export row cap, or when a stream
+	 * write fails. A legitimately empty result still writes the header row
+	 * and returns true.
+	 *
+	 * @param resource             $stream   Open writable stream.
+	 * @param array<string, mixed> $filters  Search, orderby, order.
+	 * @param bool                 $advanced Whether to include referer and user agent columns.
+	 * @return string One of ok, failed or too_large.
+	 */
+	private function writeExportCsv( $stream, array $filters, bool $advanced ): string {
 		$header = [ __( 'ID', 'rankkernel' ), __( 'URL', 'rankkernel' ), __( 'Hits', 'rankkernel' ), __( 'First Seen', 'rankkernel' ), __( 'Last Seen', 'rankkernel' ) ];
 
 		if ( $advanced ) {
@@ -638,13 +701,28 @@ final class NotFoundPage {
 			$header[] = __( 'User Agent', 'rankkernel' );
 		}
 
-		echo CsvHandler::csv_line( $header ) . "\n"; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- CSV bytes are the download body, escaping would corrupt the format.
+		if ( false === fwrite( $stream, CsvHandler::csv_line( $header ) . "\n" ) ) { // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fwrite -- php://temp stream, not a filesystem path WP_Filesystem can address.
+			return 'failed';
+		}
+
+		$total = $this->repository->export_count( $filters );
+
+		if ( MonitorRepository::QUERY_FAILED === $total ) {
+			return 'failed';
+		}
+
+		if ( $total > MonitorRepository::EXPORT_MAX_ROWS ) {
+			return 'too_large';
+		}
 
 		$offset = 0;
-		$total  = $this->repository->export_count( $filters );
 
 		while ( $offset < $total ) {
 			$rows = $this->repository->export_batch( $filters, MonitorRepository::EXPORT_BATCH, $offset );
+
+			if ( null === $rows ) {
+				return 'failed';
+			}
 
 			if ( [] === $rows ) {
 				break;
@@ -668,15 +746,15 @@ final class NotFoundPage {
 					$cells[] = (string) ( $row['user_agent'] ?? '' );
 				}
 
-				echo CsvHandler::csv_line( $cells ) . "\n"; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- CSV bytes are the download body, escaping would corrupt the format.
+				if ( false === fwrite( $stream, CsvHandler::csv_line( $cells ) . "\n" ) ) { // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fwrite -- php://temp stream, not a filesystem path WP_Filesystem can address.
+					return 'failed';
+				}
 			}
 
 			$offset += count( $rows );
 		}
 
-		if ( ! defined( 'RANKKERNEL_TESTING' ) ) {
-			exit;
-		}
+		return 'ok';
 	}
 
 	/**

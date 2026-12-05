@@ -1386,4 +1386,102 @@ final class MonitorAdminTest extends TestCase {
 		$this->assertStringContainsString( '/array-filter-safe', $csv );
 		$this->assertStringNotContainsString( 'hostile', $csv );
 	}
+
+	/**
+	 * A failed export count redirects with an error and no CSV body.
+	 */
+	public function test_export_failed_count_redirects_with_error(): void {
+		$page = $this->makePage();
+		$this->allowAccess();
+		$this->seedEntry( '/export-fail-count' );
+		$this->db->failSelects = true;
+
+		$_SERVER['REQUEST_METHOD'] = 'GET';
+		$_GET                      = [
+			'rk_action' => 'export',
+			'_wpnonce'  => 'valid',
+		];
+
+		ob_start();
+		$page->maybeHandleSave();
+		$csv = (string) ob_get_clean();
+
+		$this->assertStringContainsString( 'rk_error=export_failed', $this->lastRedirect );
+		$this->assertSame( '', $csv );
+
+		$_GET = [];
+	}
+
+	/**
+	 * A failed later batch redirects instead of delivering a truncated file.
+	 */
+	public function test_export_failed_second_batch_redirects_with_error(): void {
+		for ( $i = 1; $i <= 501; $i++ ) {
+			$this->db->seed(
+				[
+					'uri'           => '/export-fail-' . $i,
+					'uri_hash'      => hash( 'sha256', '/export-fail-' . $i ),
+					'created'       => '2026-01-01 00:00:00',
+					'last_accessed' => '2026-01-01 00:00:00',
+				]
+			);
+		}
+
+		$page = $this->makePage();
+		$this->allowAccess();
+
+		$_SERVER['REQUEST_METHOD'] = 'GET';
+		$_GET                      = [
+			'rk_action' => 'export',
+			'_wpnonce'  => 'valid',
+		];
+
+		$this->db->selectCalls        = 0;
+		$this->db->failSelectFromCall = 3;
+
+		ob_start();
+		$page->maybeHandleSave();
+		$csv = (string) ob_get_clean();
+
+		// Select call 1 is the count, call 2 the first batch; the failure
+		// lands on the second batch, so no attachment may be sent.
+		$this->assertStringContainsString( 'rk_error=export_failed', $this->lastRedirect );
+		$this->assertSame( '', $csv );
+
+		$_GET = [];
+	}
+
+	/**
+	 * An export beyond the row cap redirects instead of truncating silently.
+	 */
+	public function test_export_beyond_row_cap_redirects_with_error(): void {
+		for ( $i = 1; $i <= MonitorRepository::EXPORT_MAX_ROWS + 1; $i++ ) {
+			$this->db->seed(
+				[
+					'uri'           => '/export-cap-' . $i,
+					'uri_hash'      => hash( 'sha256', '/export-cap-' . $i ),
+					'created'       => '2026-01-01 00:00:00',
+					'last_accessed' => '2026-01-01 00:00:00',
+				]
+			);
+		}
+
+		$page = $this->makePage();
+		$this->allowAccess();
+
+		$_SERVER['REQUEST_METHOD'] = 'GET';
+		$_GET                      = [
+			'rk_action' => 'export',
+			'_wpnonce'  => 'valid',
+		];
+
+		ob_start();
+		$page->maybeHandleSave();
+		$csv = (string) ob_get_clean();
+
+		$this->assertStringContainsString( 'rk_error=export_too_large', $this->lastRedirect );
+		$this->assertSame( '', $csv );
+
+		$_GET = [];
+	}
 }

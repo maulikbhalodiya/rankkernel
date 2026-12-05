@@ -86,6 +86,35 @@ final class MonitorFakeDb {
 	public bool $failQueries = false;
 
 	/**
+	 * Last database error, mirroring wpdb::$last_error.
+	 *
+	 * @var string
+	 */
+	public string $last_error = '';
+
+	/**
+	 * Select query counter, mirroring sequential wpdb reads.
+	 *
+	 * @var int
+	 */
+	public int $selectCalls = 0;
+
+	/**
+	 * Fail select queries from this 1-based call number onward. Negative disables.
+	 *
+	 * @var int
+	 */
+	public int $failSelectFromCall = -1;
+
+	/**
+	 * Fail all select queries. Separate from failQueries so read-failure
+	 * injection does not change existing write-failure test semantics.
+	 *
+	 * @var bool
+	 */
+	public bool $failSelects = false;
+
+	/**
 	 * When true, the next typed insert fails the way a database error does.
 	 * Cleared after one use so a test can force a single failed insert.
 	 *
@@ -170,6 +199,25 @@ final class MonitorFakeDb {
 	}
 
 	/**
+	 * Track a select query and decide whether it must fail.
+	 *
+	 * @return bool True when the caller must simulate a database failure.
+	 */
+	private function trackSelect(): bool {
+		++$this->selectCalls;
+
+		if ( $this->failSelects || ( $this->failSelectFromCall >= 0 && $this->selectCalls >= $this->failSelectFromCall ) ) {
+			$this->last_error = 'Simulated database error';
+
+			return true;
+		}
+
+		$this->last_error = '';
+
+		return false;
+	}
+
+	/**
 	 * Single value fetch.
 	 *
 	 * @param string $query Query.
@@ -177,6 +225,10 @@ final class MonitorFakeDb {
 	 */
 	public function get_var( string $query ): mixed {
 		++$this->reads;
+
+		if ( $this->trackSelect() ) {
+			return null;
+		}
 
 		if ( false !== strpos( $query, 'SHOW TABLES LIKE' ) ) {
 			++$this->schemaProbes;
@@ -217,6 +269,10 @@ final class MonitorFakeDb {
 	 */
 	public function get_results( string $query, mixed $output = 'ARRAY_A' ): array { // phpcs:ignore Generic.CodeAnalysis.UnusedFunctionParameter.FoundAfterLastUsed -- test double mirrors the $wpdb method signature.
 		++$this->reads;
+
+		if ( $this->trackSelect() ) {
+			return [];
+		}
 
 		return $this->filterRows( $query );
 	}

@@ -683,4 +683,66 @@ final class MonitorRepositoryTest extends TestCase {
 			$this->assertSame( $expected, $ids, 'id set mismatch at ' . $count );
 		}
 	}
+
+	/**
+	 * A failed export count is distinguishable from a legitimate empty result.
+	 */
+	public function test_export_count_returns_query_failed_on_database_error(): void {
+		$this->db->seed(
+			[
+				'uri'      => '/count-fail',
+				'uri_hash' => hash( 'sha256', '/count-fail' ),
+			]
+		);
+		$this->db->failSelects = true;
+
+		$this->assertSame( MonitorRepository::QUERY_FAILED, $this->repo->export_count() );
+	}
+
+	/**
+	 * A failed export batch returns null instead of an empty success batch.
+	 */
+	public function test_export_batch_returns_null_on_database_error(): void {
+		$this->db->seed(
+			[
+				'uri'      => '/batch-fail',
+				'uri_hash' => hash( 'sha256', '/batch-fail' ),
+			]
+		);
+		$this->db->failSelects = true;
+
+		$this->assertNull( $this->repo->export_batch( [], MonitorRepository::EXPORT_BATCH, 0 ) );
+	}
+
+	/**
+	 * A failure on a later batch is detectable instead of silently truncating.
+	 */
+	public function test_export_second_batch_failure_is_detectable(): void {
+		for ( $i = 1; $i <= 501; $i++ ) {
+			$this->db->seed(
+				[
+					'uri'           => '/second-fail-' . $i,
+					'uri_hash'      => hash( 'sha256', '/second-fail-' . $i ),
+					'created'       => '2026-01-01 00:00:00',
+					'last_accessed' => '2026-01-01 00:00:00',
+				]
+			);
+		}
+
+		$this->assertSame( 501, $this->repo->export_count() );
+
+		// Calls before the reset are irrelevant; fail from the second
+		// post-reset select onward so the first batch succeeds and the
+		// second batch fails.
+		$this->db->selectCalls        = 0;
+		$this->db->failSelectFromCall = 2;
+		$this->db->last_error         = '';
+
+		$first = $this->repo->export_batch( [], MonitorRepository::EXPORT_BATCH, 0 );
+		$this->assertIsArray( $first );
+		$this->assertCount( 500, $first );
+
+		$second = $this->repo->export_batch( [], MonitorRepository::EXPORT_BATCH, 500 );
+		$this->assertNull( $second, 'second batch failure must be detectable, not an empty success batch' );
+	}
 }

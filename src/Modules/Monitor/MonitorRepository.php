@@ -36,6 +36,15 @@ final class MonitorRepository {
 	public const EXPORT_BATCH = 500;
 
 	/**
+	 * Maximum rows exported in one download.
+	 *
+	 * The log table itself is pruned to the configured maximum rows, so this
+	 * cap only bounds the response; reaching it reports an error instead of
+	 * silently truncating the file.
+	 */
+	public const EXPORT_MAX_ROWS = 10000;
+
+	/**
 	 * Sortable columns for paginated lists.
 	 *
 	 * @var string[]
@@ -272,7 +281,7 @@ final class MonitorRepository {
 			return 0;
 		}
 
-		return $this->countFiltered( $this->filteredWhere( $filters ) );
+		return $this->countFiltered( $this->filteredWhere( $filters ) ) ?? 0;
 	}
 
 	/**
@@ -332,7 +341,7 @@ final class MonitorRepository {
 
 		$filtered = $this->filteredWhere( $args );
 		$table    = LogTable::name();
-		$total    = $this->countFiltered( $filtered );
+		$total    = $this->countFiltered( $filtered ) ?? 0;
 
 		$selectArgs = array_merge( [ "SELECT * FROM `{$table}` {$filtered[0]} ORDER BY `{$orderby}` {$order} LIMIT %d OFFSET %d" ], $filtered[1], [ $perPage, $offset ] );
 
@@ -362,26 +371,46 @@ final class MonitorRepository {
 	/**
 	 * Count rows for an export under the same filters as the list.
 	 *
+	 * Returns QUERY_FAILED when the count query itself fails, so callers can
+	 * distinguish a database error from a legitimate empty result.
+	 *
 	 * @param array<string, mixed> $filters Search and min_hits.
-	 * @return int Matching row count.
+	 * @return int Matching row count, or QUERY_FAILED on database failure.
 	 */
 	public function export_count( array $filters = [] ): int {
-		return $this->count( $filters );
+		$db = $this->connection();
+
+		if ( null === $db ) {
+			return self::QUERY_FAILED;
+		}
+
+		$count = $this->countFiltered( $this->filteredWhere( $filters ) );
+
+		if ( null === $count ) {
+			return self::QUERY_FAILED;
+		}
+
+		return $count;
 	}
 
 	/**
 	 * Read one bounded export batch without mutating stored rows.
 	 *
+	 * Returns null when the batch query itself fails, so callers can
+	 * distinguish a database error from a legitimate empty batch. An empty
+	 * array is a valid result, for example when concurrent deletions drained
+	 * the remaining rows.
+	 *
 	 * @param array<string, mixed> $filters Search, min_hits, orderby, order.
 	 * @param int                  $limit   Batch size, capped at EXPORT_BATCH.
 	 * @param int                  $offset  Zero-based offset.
-	 * @return array<int, array<string, mixed>> Rows.
+	 * @return array<int, array<string, mixed>>|null Rows, or null on database failure.
 	 */
-	public function export_batch( array $filters = [], int $limit = self::EXPORT_BATCH, int $offset = 0 ): array {
+	public function export_batch( array $filters = [], int $limit = self::EXPORT_BATCH, int $offset = 0 ): ?array {
 		$db = $this->connection();
 
 		if ( null === $db ) {
-			return [];
+			return null;
 		}
 
 		$orderby = (string) ( $filters['orderby'] ?? 'last_accessed' );
@@ -407,8 +436,12 @@ final class MonitorRepository {
 		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.PreparedSQL.NotPrepared
 		$rows = $db->get_results( $db->prepare( ...$args ), ARRAY_A );
 
+		if ( '' !== $this->dbError( $db ) ) {
+			return null;
+		}
+
 		if ( ! is_array( $rows ) ) {
-			return [];
+			return null;
 		}
 
 		return array_values( array_filter( $rows, 'is_array' ) );
@@ -667,14 +700,17 @@ final class MonitorRepository {
 	/**
 	 * Count rows for a prebuilt WHERE clause plus params.
 	 *
+	 * Returns null when the count query itself fails, so export callers can
+	 * distinguish a database error from a legitimate zero count.
+	 *
 	 * @param array{0: string, 1: list<int|string>} $filtered Clause and params.
-	 * @return int Row count.
+	 * @return int|null Row count, or null on database failure.
 	 */
-	private function countFiltered( array $filtered ): int {
+	private function countFiltered( array $filtered ): ?int {
 		$db = $this->connection();
 
 		if ( null === $db ) {
-			return 0;
+			return null;
 		}
 
 		$table = LogTable::name();
@@ -684,7 +720,21 @@ final class MonitorRepository {
 		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.PreparedSQL.NotPrepared
 		$count = $db->get_var( $db->prepare( ...$args ) );
 
+		if ( '' !== $this->dbError( $db ) ) {
+			return null;
+		}
+
 		return (int) $count;
+	}
+
+	/**
+	 * Last database error for a connection, or empty string.
+	 *
+	 * @param object $db Database handle.
+	 * @return string Error text.
+	 */
+	private function dbError( object $db ): string {
+		return isset( $db->last_error ) ? (string) $db->last_error : '';
 	}
 
 	/**
