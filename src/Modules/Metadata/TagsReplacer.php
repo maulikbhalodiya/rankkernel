@@ -309,6 +309,18 @@ final class TagsReplacer {
 
 		$id = $ctx->queriedId();
 
+		if ( $id > 0 ) {
+			// An explicitly selected primary category wins over core
+			// return order, but only when it is still assigned to the
+			// post. A missing or invalid preference keeps the existing
+			// first-category behavior.
+			$primary = PrimaryTerm::resolve( $id, 'category' );
+
+			if ( null !== $primary && '' !== $primary['name'] ) {
+				return $primary['name'];
+			}
+		}
+
 		if ( $id > 0 && function_exists( 'get_the_category' ) ) {
 			$cats = get_the_category( $id );
 

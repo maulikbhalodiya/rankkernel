@@ -61,6 +61,7 @@
  * @var bool   $analysisEnabled          Whether the analysis module is enabled.
  * @var string[] $focusKeywords          Stored focus keywords, primary first.
  * @var string $metaNoticeMessage        Sanitized notice key from the redirect query arg.
+ * @var array<int, array{slug: string, label: string, selected: int, terms: array<int, array{id: int, name: string}>}> $primaryTermRows Primary term control rows per eligible taxonomy.
  */
 
 declare(strict_types=1);
@@ -277,6 +278,44 @@ if ( $schemaDisabled ) {
 			<p class="rk-classic-error" data-rk-canonical-error="1" role="alert" hidden></p>
 			<p class="description" id="rankkernel-meta-canonical-help"><?php echo esc_html__( 'Blank uses the generated canonical. A full URL is required.', 'rankkernel' ); ?></p>
 		</section>
+
+		<?php if ( [] !== $primaryTermRows ) : ?>
+		<section class="rk-classic-card rk-field" aria-labelledby="rankkernel-meta-primary-term-heading">
+			<div class="rk-classic-field-head">
+				<h3 id="rankkernel-meta-primary-term-heading"><?php echo esc_html__( 'Primary term', 'rankkernel' ); ?></h3>
+			</div>
+			<p class="description"><?php echo esc_html__( 'Pick the representative term for breadcrumbs and the category name. Only terms already assigned to this post can be selected. Automatic keeps the current default.', 'rankkernel' ); ?></p>
+			<?php foreach ( $primaryTermRows as $primaryTermRow ) : ?>
+				<p>
+					<label for="rankkernel-meta-primary-<?php echo esc_attr( $primaryTermRow['slug'] ); ?>">
+						<?php
+						echo esc_html(
+							sprintf(
+								/* translators: %s: taxonomy label, e.g. Category. */
+								__( 'Primary %s', 'rankkernel' ),
+								$primaryTermRow['label']
+							)
+						);
+						?>
+					</label>
+					<?php if ( [] === $primaryTermRow['terms'] ) : ?>
+						<select id="rankkernel-meta-primary-<?php echo esc_attr( $primaryTermRow['slug'] ); ?>" disabled aria-describedby="rankkernel-meta-primary-<?php echo esc_attr( $primaryTermRow['slug'] ); ?>-help">
+							<option value="0"><?php echo esc_html__( 'Automatic', 'rankkernel' ); ?></option>
+						</select>
+						<span class="description" id="rankkernel-meta-primary-<?php echo esc_attr( $primaryTermRow['slug'] ); ?>-help"><?php echo esc_html__( 'Assign a term to this post first.', 'rankkernel' ); ?></span>
+					<?php else : ?>
+						<select id="rankkernel-meta-primary-<?php echo esc_attr( $primaryTermRow['slug'] ); ?>" name="rankkernel_primary_terms[<?php echo esc_attr( $primaryTermRow['slug'] ); ?>]" aria-describedby="rankkernel-meta-primary-<?php echo esc_attr( $primaryTermRow['slug'] ); ?>-help">
+							<option value="0" <?php echo selected( $primaryTermRow['selected'], 0, false ); ?>><?php echo esc_html__( 'Automatic', 'rankkernel' ); ?></option>
+							<?php foreach ( $primaryTermRow['terms'] as $primaryTermOption ) : ?>
+								<option value="<?php echo esc_attr( (string) $primaryTermOption['id'] ); ?>" <?php echo selected( $primaryTermRow['selected'], $primaryTermOption['id'], false ); ?>><?php echo esc_html( $primaryTermOption['name'] ); ?></option>
+							<?php endforeach; ?>
+						</select>
+						<span class="description" id="rankkernel-meta-primary-<?php echo esc_attr( $primaryTermRow['slug'] ); ?>-help"><?php echo esc_html__( 'Automatic keeps the current default.', 'rankkernel' ); ?></span>
+					<?php endif; ?>
+				</p>
+			<?php endforeach; ?>
+		</section>
+		<?php endif; ?>
 	</div>
 
 	<div class="rk-classic-panel" id="rankkernel-meta-panel-schema" data-rk-panel="schema" role="tabpanel" aria-labelledby="rankkernel-meta-tab-schema" tabindex="0" hidden>

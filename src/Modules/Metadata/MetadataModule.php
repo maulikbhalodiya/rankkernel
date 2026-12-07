@@ -139,6 +139,24 @@ final class MetadataModule implements ModuleInterface {
 			]
 		);
 
+		// Primary term preferences: one term id per taxonomy. Kept apart
+		// from the shared metadata object so unrelated editor writes can
+		// never reshape or drop it, and vice versa.
+		register_meta(
+			'post',
+			PrimaryTerm::META_KEY,
+			[
+				'type'              => 'object',
+				'single'            => true,
+				'show_in_rest'      => [
+					'schema' => PrimaryTerm::restSchema(),
+				],
+				'sanitize_callback' => [ PrimaryTerm::class, 'sanitize' ],
+				'auth_callback'     => static fn ( mixed $value, string $meta_key, int $object_id ): bool
+					=> current_user_can( 'edit_post', $object_id ),
+			]
+		);
+
 		// Term payload = post shape minus post-only fields (schema module not needed here).
 		register_meta(
 			'term',
