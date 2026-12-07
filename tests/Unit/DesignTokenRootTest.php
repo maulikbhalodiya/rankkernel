@@ -107,6 +107,7 @@ final class DesignTokenRootTest extends TestCase {
 			'schema'        => array( 'schema-settings.php', 'rk-schema-settings' ),
 			'404 monitor'   => array( 'not-found.php', 'rk-monitor' ),
 			'instant index' => array( 'instant-indexing.php', 'rk-instant-indexing' ),
+			'image seo'     => array( 'image-seo.php', 'rk-image-seo' ),
 		);
 	}
 

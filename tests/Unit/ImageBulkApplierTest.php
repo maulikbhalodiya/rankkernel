@@ -1,0 +1,384 @@
+<?php
+/**
+ * ImageBulkApplier tests, preview plus guarded apply.
+ *
+ * @package RankKernel
+ * @license GPL-2.0-or-later
+ */
+
+declare(strict_types=1);
+
+namespace RankKernel\Tests\Unit;
+
+use Brain\Monkey\Functions;
+use PHPUnit\Framework\TestCase;
+use RankKernel\Modules\ImageSeo\ImageBulkApplier;
+use RankKernel\Modules\ImageSeo\ImageInventory;
+use RankKernel\Modules\ImageSeo\ImageSeoSettings;
+
+/**
+ * Image Bulk Applier Test.
+ */
+final class ImageBulkApplierTest extends TestCase {
+	/**
+	 * In memory posts table, keyed by id.
+	 *
+	 * @var array<int, array<string, mixed>>
+	 */
+	private array $posts = [];
+
+	/**
+	 * In memory postmeta table, keyed by post id then meta key.
+	 *
+	 * @var array<int, array<string, mixed>>
+	 */
+	private array $meta = [];
+
+	/**
+	 * In memory transient store.
+	 *
+	 * @var array<string, mixed>
+	 */
+	private array $transients = [];
+
+	/**
+	 * Current user id for capability checks.
+	 *
+	 * @var int
+	 */
+	private int $userId = 1;
+
+	/**
+	 * Editable attachment ids for the capability stub.
+	 *
+	 * @var int[]
+	 */
+	private array $editable = [];
+
+	/**
+	 * Set up the test fixture.
+	 */
+	protected function setUp(): void {
+		parent::setUp();
+		\Brain\Monkey\setUp();
+
+		$this->posts      = [];
+		$this->meta       = [];
+		$this->transients = [];
+		$this->userId     = 1;
+		$this->editable   = [];
+
+		Functions\when( 'get_post' )->alias(
+			function ( int $id ): ?object {
+				if ( ! isset( $this->posts[ $id ] ) ) {
+					return null;
+				}
+
+				return (object) $this->posts[ $id ];
+			}
+		);
+
+		Functions\when( 'get_post_meta' )->alias(
+			function ( int $id, string $key, bool $single = false ): mixed {
+				$value = $this->meta[ $id ][ $key ] ?? '';
+
+				return $single ? $value : [ $value ];
+			}
+		);
+
+		Functions\when( 'metadata_exists' )->alias(
+			function ( string $type, int $id, string $key ): bool {
+				return array_key_exists( $key, $this->meta[ $id ] ?? [] );
+			}
+		);
+
+		Functions\when( 'update_post_meta' )->alias(
+			function ( int $id, string $key, mixed $value ): bool {
+				$this->meta[ $id ][ $key ] = $value;
+
+				return true;
+			}
+		);
+
+		Functions\when( 'current_user_can' )->alias(
+			function ( string $cap, mixed $id = null ): bool {
+				return 'edit_post' === $cap && in_array( (int) $id, $this->editable, true );
+			}
+		);
+
+		Functions\when( 'set_transient' )->alias(
+			function ( string $key, mixed $value, int $ttl = 0 ): bool { // phpcs:ignore Generic.CodeAnalysis.UnusedFunctionParameter.FoundAfterLastUsed -- stub mirrors the WordPress set_transient signature.
+				$this->transients[ $key ] = $value;
+
+				return true;
+			}
+		);
+
+		Functions\when( 'get_transient' )->alias(
+			function ( string $key ): mixed {
+				return $this->transients[ $key ] ?? false;
+			}
+		);
+
+		Functions\when( 'delete_transient' )->alias(
+			function ( string $key ): bool {
+				unset( $this->transients[ $key ] );
+
+				return true;
+			}
+		);
+
+		Functions\when( '__' )->alias( static fn ( string $v ): string => $v );
+		Functions\when( 'get_bloginfo' )->justReturn( 'Example' );
+		Functions\when( 'get_option' )->alias( static fn ( string $key, mixed $fallback = false ): mixed => $fallback );
+		Functions\when( 'update_option' )->justReturn( true );
+	}
+
+	/**
+	 * Tear down the test fixture.
+	 */
+	protected function tearDown(): void {
+		\Brain\Monkey\tearDown();
+		parent::tearDown();
+	}
+
+	/**
+	 * Add an attachment to the fake library.
+	 *
+	 * @param int         $id    Attachment id.
+	 * @param string|null $alt   Alt text, null for no meta row.
+	 * @param string      $file  File base name.
+	 * @param string      $title Title.
+	 */
+	private function addAttachment( int $id, ?string $alt, string $file = 'sunset-beach.jpg', string $title = '' ): void {
+		$this->posts[ $id ] = [
+			'ID'             => $id,
+			'post_title'     => $title,
+			'post_mime_type' => 'image/jpeg',
+			'post_parent'    => 0,
+			'guid'           => 'https://example.com/uploads/' . $file,
+		];
+
+		$this->meta[ $id ]['_wp_attached_file'] = '2026/12/' . $file;
+
+		if ( null !== $alt ) {
+			$this->meta[ $id ]['_wp_attachment_image_alt'] = $alt;
+		}
+
+		$this->editable[] = $id;
+	}
+
+	/**
+	 * Build the applier with default settings.
+	 *
+	 * @return ImageBulkApplier The result.
+	 */
+	private function applier(): ImageBulkApplier {
+		return new ImageBulkApplier( new ImageInventory(), new ImageSeoSettings() );
+	}
+
+	/**
+	 * Test preview suggests filename words and stores nothing permanent.
+	 */
+	public function test_preview_suggests_and_stores_preview_only(): void {
+		$this->addAttachment( 5, null );
+
+		$result = $this->applier()->preview( [ 5 ], $this->userId );
+
+		$this->assertSame( ImageBulkApplier::TRANSIENT_PREFIX . '1', $result['key'] );
+		$this->assertCount( 1, $result['items'] );
+		$this->assertSame( 'sunset beach', $result['items'][0]['suggested'] );
+		$this->assertSame( '', $this->meta[5]['_wp_attachment_image_alt'] ?? '' );
+		$this->assertArrayHasKey( ImageBulkApplier::TRANSIENT_PREFIX . '1', $this->transients );
+	}
+
+	/**
+	 * Test preview marks existing alt as unchanged, never for overwrite.
+	 */
+	public function test_preview_marks_existing_alt_unchanged(): void {
+		$this->addAttachment( 6, 'Author description' );
+
+		$result = $this->applier()->preview( [ 6 ], $this->userId );
+
+		$this->assertSame( 'Author description', $result['items'][0]['suggested'] );
+		$this->assertSame( 'existing', $result['items'][0]['source'] );
+	}
+
+	/**
+	 * Test preview rejects oversized selections without storing anything.
+	 */
+	public function test_preview_rejects_oversized_selection(): void {
+		$ids = range( 1, ImageBulkApplier::MAX_IDS + 1 );
+
+		$result = $this->applier()->preview( $ids, $this->userId );
+
+		$this->assertSame( '', $result['key'] );
+		$this->assertSame( [], $this->transients );
+		$this->assertNotSame( [], $result['errors'] );
+	}
+
+	/**
+	 * Test preview marks attachments the user cannot edit as denied.
+	 */
+	public function test_preview_marks_denied_attachments(): void {
+		$this->addAttachment( 7, null );
+		$this->editable = [];
+
+		$result = $this->applier()->preview( [ 7 ], $this->userId );
+
+		$this->assertFalse( $result['items'][0]['editable'] );
+		$this->assertSame( 'denied', $result['items'][0]['source'] );
+	}
+
+	/**
+	 * Test apply writes previewed values and reports per item results.
+	 */
+	public function test_apply_writes_and_reports(): void {
+		$this->addAttachment( 8, null );
+
+		$applier = $this->applier();
+		$preview = $applier->preview( [ 8 ], $this->userId );
+
+		$this->assertNotSame( '', $preview['key'] );
+
+		$result = $applier->apply(
+			[
+				[
+					'id'  => 8,
+					'alt' => 'Sunset over the lake',
+				],
+			],
+			$this->userId
+		);
+
+		$this->assertSame( [ 8 ], $result['applied'] );
+		$this->assertSame( 'Sunset over the lake', $this->meta[8]['_wp_attachment_image_alt'] );
+		$this->assertArrayNotHasKey( ImageBulkApplier::TRANSIENT_PREFIX . '1', $this->transients );
+	}
+
+	/**
+	 * Test apply skips items changed since the preview.
+	 */
+	public function test_apply_skips_changed_values(): void {
+		$this->addAttachment( 9, null );
+
+		$applier = $this->applier();
+		$applier->preview( [ 9 ], $this->userId );
+
+		$this->meta[9]['_wp_attachment_image_alt'] = 'Someone else wrote this';
+
+		$result = $applier->apply(
+			[
+				[
+					'id'  => 9,
+					'alt' => 'Stale suggestion',
+				],
+			],
+			$this->userId
+		);
+
+		$this->assertSame( [], $result['applied'] );
+		$this->assertSame( 9, $result['skipped'][0]['id'] );
+		$this->assertSame( 'changed', $result['skipped'][0]['reason'] );
+		$this->assertSame( 'Someone else wrote this', $this->meta[9]['_wp_attachment_image_alt'] );
+	}
+
+	/**
+	 * Test apply ignores ids that were never previewed.
+	 */
+	public function test_apply_ignores_unpreviewed_ids(): void {
+		$this->addAttachment( 10, null );
+		$this->addAttachment( 11, null );
+
+		$applier = $this->applier();
+		$applier->preview( [ 10 ], $this->userId );
+
+		$result = $applier->apply(
+			[
+				[
+					'id'  => 10,
+					'alt' => 'Kept',
+				],
+				[
+					'id'  => 11,
+					'alt' => 'Forged',
+				],
+			],
+			$this->userId
+		);
+
+		$this->assertSame( [ 10 ], $result['applied'] );
+		$this->assertArrayNotHasKey( '_wp_attachment_image_alt', $this->meta[11] );
+	}
+
+	/**
+	 * Test apply without a preview reports every item as expired.
+	 */
+	public function test_apply_without_preview_reports_expired(): void {
+		$result = $this->applier()->apply(
+			[
+				[
+					'id'  => 12,
+					'alt' => 'Anything',
+				],
+			],
+			$this->userId
+		);
+
+		$this->assertSame( [], $result['applied'] );
+		$this->assertSame( 'expired', $result['skipped'][0]['reason'] );
+	}
+
+	/**
+	 * Test apply skips items the user lost permission for.
+	 */
+	public function test_apply_skips_revoked_capability(): void {
+		$this->addAttachment( 13, null );
+
+		$applier = $this->applier();
+		$applier->preview( [ 13 ], $this->userId );
+
+		$this->editable = [];
+
+		$result = $applier->apply(
+			[
+				[
+					'id'  => 13,
+					'alt' => 'No permission',
+				],
+			],
+			$this->userId
+		);
+
+		$this->assertSame( [], $result['applied'] );
+		$this->assertSame( 'denied', $result['skipped'][0]['reason'] );
+	}
+
+	/**
+	 * Test a camera serial filename and title propose nothing.
+	 *
+	 * The regression this guards is real: the suggestion fell back to
+	 * the raw serial title when the filename check rejected it, so the
+	 * meaningless name leaked into the preview as alt text.
+	 */
+	public function test_meaningless_filename_and_title_propose_manual_review(): void {
+		$this->addAttachment( 20, null, 'IMG_20261207.jpg', 'IMG_20261207' );
+
+		$result = $this->applier()->preview( [ 20 ], $this->userId );
+
+		$this->assertSame( '', $result['items'][0]['suggested'] );
+		$this->assertSame( 'manual', $result['items'][0]['source'] );
+	}
+
+	/**
+	 * Test a readable title rescues a meaningless filename.
+	 */
+	public function test_readable_title_rescues_meaningless_filename(): void {
+		$this->addAttachment( 21, null, 'DSC_0042.jpg', 'Harbor at dawn' );
+
+		$result = $this->applier()->preview( [ 21 ], $this->userId );
+
+		$this->assertSame( 'Harbor at dawn', $result['items'][0]['suggested'] );
+		$this->assertSame( 'fallback', $result['items'][0]['source'] );
+	}
+}

@@ -1,0 +1,247 @@
+<?php
+/**
+ * Image inventory queries.
+ *
+ * @package RankKernel
+ * @license GPL-2.0-or-later
+ */
+
+declare(strict_types=1);
+
+namespace RankKernel\Modules\ImageSeo;
+
+defined( 'ABSPATH' ) || exit;
+
+/**
+ * Bounded attachment inventory for the Image SEO library screen.
+ *
+ * Counts come from a single GROUP BY query; rows come from one paged
+ * get_posts call plus per-row meta reads that stay bounded by the page
+ * size. Nothing here ever scans the whole library.
+ */
+final class ImageInventory {
+	/**
+	 * Rows per inventory page.
+	 */
+	public const PER_PAGE = 50;
+
+	/**
+	 * WordPress database abstraction, injected for tests.
+	 *
+	 * @var object|null
+	 */
+	private ?object $db;
+
+	/**
+	 * Constructor.
+	 *
+	 * @param object|null $db Database abstraction, live $wpdb by default.
+	 */
+	public function __construct( ?object $db = null ) {
+		if ( null === $db && isset( $GLOBALS['wpdb'] ) && is_object( $GLOBALS['wpdb'] ) ) {
+			$db = $GLOBALS['wpdb'];
+		}
+
+		$this->db = $db;
+	}
+
+	/**
+	 * Count image attachments by alt-text status in one query.
+	 *
+	 * Counts ignore trash. Statuses: missing (no meta row), empty
+	 * (meta row holding ''), present (anything else).
+	 *
+	 * @return array{missing: int, empty: int, present: int} The result.
+	 */
+	public function countByStatus(): array {
+		$counts = [
+			'missing' => 0,
+			'empty'   => 0,
+			'present' => 0,
+		];
+
+		if ( null === $this->db || ! method_exists( $this->db, 'get_results' ) || ! isset( $this->db->posts, $this->db->postmeta ) ) {
+			return $counts;
+		}
+
+		// Direct query: a single GROUP BY over the two tables. No user
+		// input reaches the SQL; placeholders would add nothing here.
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- single aggregate for the inventory header; rows themselves use cached APIs.
+		$rows = $this->db->get_results(
+			'SELECT CASE WHEN pm.meta_value IS NULL THEN \'missing\' WHEN pm.meta_value = \'\' THEN \'empty\' ELSE \'present\' END AS st, COUNT(*) AS c'
+			. " FROM {$this->db->posts} AS p LEFT JOIN {$this->db->postmeta} AS pm ON ( pm.post_id = p.ID AND pm.meta_key = '_wp_attachment_image_alt' )"
+			. " WHERE p.post_type = 'attachment' AND p.post_mime_type LIKE 'image/%' AND p.post_status <> 'trash' GROUP BY st",
+			ARRAY_A
+		);
+
+		if ( ! is_array( $rows ) ) {
+			return $counts;
+		}
+
+		foreach ( $rows as $row ) {
+			if ( ! is_array( $row ) || ! isset( $row['st'], $row['c'] ) || ! is_string( $row['st'] ) ) {
+				continue;
+			}
+
+			if ( array_key_exists( $row['st'], $counts ) ) {
+				$counts[ $row['st'] ] = max( 0, (int) $row['c'] );
+			}
+		}
+
+		return $counts;
+	}
+
+	/**
+	 * List one bounded slice of image attachments, oldest first.
+	 *
+	 * @param int    $offset Zero-based offset.
+	 * @param int    $limit  Page size, clamped to 1..100.
+	 * @param string $status One of all, missing, empty, present.
+	 * @param string $search Optional title/caption substring.
+	 * @return array<int, array<string, mixed>> Rows with id, title, filename, width, height, alt_status and alt keys.
+	 */
+	public function listSlice( int $offset = 0, int $limit = self::PER_PAGE, string $status = 'all', string $search = '' ): array {
+		$limit  = max( 1, min( 100, $limit ) );
+		$offset = max( 0, $offset );
+
+		if ( ! function_exists( 'get_posts' ) ) {
+			return [];
+		}
+
+		$args = [
+			'post_type'      => 'attachment',
+			'post_mime_type' => 'image',
+			'post_status'    => [ 'inherit', 'private' ],
+			'posts_per_page' => $limit,
+			'offset'         => $offset,
+			'orderby'        => 'ID',
+			'order'          => 'ASC',
+			'fields'         => 'ids',
+			'no_found_rows'  => true,
+		];
+
+		if ( '' !== $search ) {
+			$args['s'] = $search;
+		}
+
+		if ( in_array( $status, [ 'missing', 'empty', 'present' ], true ) ) {
+			$args['meta_query'] = [ $this->statusClause( $status ) ]; // phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_query -- paged admin inventory query, bounded by page size.
+		}
+
+		$ids = get_posts( $args );
+
+		if ( ! is_array( $ids ) ) {
+			return [];
+		}
+
+		$rows = [];
+
+		foreach ( $ids as $id ) {
+			$row = $this->rowFor( (int) $id );
+
+			if ( null !== $row ) {
+				$rows[] = $row;
+			}
+		}
+
+		return $rows;
+	}
+
+	/**
+	 * Build one inventory row with live alt status.
+	 *
+	 * @param int $attachmentId Attachment id.
+	 * @return array{id: int, title: string, filename: string, width: int, height: int, alt_status: string, alt: string}|null Row or null when not an image.
+	 */
+	public function rowFor( int $attachmentId ): ?array {
+		if ( $attachmentId <= 0 || ! function_exists( 'get_post' ) ) {
+			return null;
+		}
+
+		$post = get_post( $attachmentId );
+
+		if ( ! is_object( $post ) ) {
+			return null;
+		}
+
+		$mime = (string) $post->post_mime_type;
+
+		if ( '' === $mime || 0 !== strpos( $mime, 'image/' ) ) {
+			return null;
+		}
+
+		$title = (string) $post->post_title;
+		$file  = '';
+
+		if ( function_exists( 'get_post_meta' ) ) {
+			$file = (string) get_post_meta( $attachmentId, '_wp_attached_file', true );
+		}
+
+		if ( '' === $file ) {
+			$file = (string) $post->guid;
+		}
+
+		$slash = strrpos( $file, '/' );
+
+		$filename = false === $slash ? $file : substr( $file, $slash + 1 );
+
+		$width  = 0;
+		$height = 0;
+
+		if ( function_exists( 'get_post_meta' ) ) {
+			$meta = get_post_meta( $attachmentId, '_wp_attachment_metadata', true );
+
+			if ( is_array( $meta ) ) {
+				$width  = isset( $meta['width'] ) ? max( 0, (int) $meta['width'] ) : 0;
+				$height = isset( $meta['height'] ) ? max( 0, (int) $meta['height'] ) : 0;
+			}
+		}
+
+		$alt        = '';
+		$alt_status = 'missing';
+
+		if ( function_exists( 'metadata_exists' ) && function_exists( 'get_post_meta' ) && metadata_exists( 'post', $attachmentId, '_wp_attachment_image_alt' ) ) {
+			$alt        = (string) get_post_meta( $attachmentId, '_wp_attachment_image_alt', true );
+			$alt_status = '' === $alt ? 'empty' : 'present';
+		}
+
+		return [
+			'id'         => $attachmentId,
+			'title'      => $title,
+			'filename'   => $filename,
+			'width'      => $width,
+			'height'     => $height,
+			'alt_status' => $alt_status,
+			'alt'        => $alt,
+		];
+	}
+
+	/**
+	 * Meta query clause selecting one alt-text status.
+	 *
+	 * @param string $status One of missing, empty, present.
+	 * @return array<string, mixed> The clause.
+	 */
+	private function statusClause( string $status ): array {
+		if ( 'missing' === $status ) {
+			return [
+				'key'     => '_wp_attachment_image_alt',
+				'compare' => 'NOT EXISTS',
+			];
+		}
+
+		if ( 'empty' === $status ) {
+			return [
+				'key'     => '_wp_attachment_image_alt',
+				'value'   => '',
+				'compare' => '=',
+			];
+		}
+
+		return [
+			'key'     => '_wp_attachment_image_alt',
+			'value'   => '',
+			'compare' => '!=',
+		];
+	}
+}

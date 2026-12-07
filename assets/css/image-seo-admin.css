@@ -1,0 +1,40 @@
+/**
+ * Image SEO admin screen.
+ *
+ * Page scoped companion to the shared rk-ui layer. Layout and spacing
+ * only, every component class resolves to assets/css/rankkernel-ui.css.
+ */
+
+.rk-image-seo .rk-image-settings-table th {
+	width: 220px;
+}
+
+.rk-image-template-label {
+	display: block;
+	margin-top: 12px;
+	font-weight: 600;
+}
+
+.rk-image-template-input {
+	margin-top: 4px;
+}
+
+.rk-image-tokens-hint code {
+	margin-right: 6px;
+}
+
+.rk-image-filters {
+	margin: 12px 0;
+}
+
+.rk-image-search {
+	margin: 12px 0;
+	display: flex;
+	gap: 8px;
+	align-items: center;
+}
+
+.rk-image-table img {
+	float: left;
+	margin-right: 10px;
+}

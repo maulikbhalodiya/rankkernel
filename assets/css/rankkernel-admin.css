@@ -52,6 +52,7 @@ may fetch a font from an external host. */
 .rk-instant-indexing,
 .rk-schema-settings,
 .rk-sitemap-settings,
+.rk-image-seo,
 .rk-support,
 .rk-importer {
 	/* One global UI face for every RankKernel surface. */

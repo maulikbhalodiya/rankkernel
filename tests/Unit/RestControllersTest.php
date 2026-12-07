@@ -293,7 +293,7 @@ final class RestControllersTest extends TestCase {
 
 		$ctrl = new ModulesController();
 		$req  = Mockery::mock( \WP_REST_Request::class );
-		$req->shouldReceive( 'get_param' )->with( 'id' )->andReturn( 'image-seo' );
+		$req->shouldReceive( 'get_param' )->with( 'id' )->andReturn( 'ai' );
 		$req->shouldReceive( 'get_json_params' )->andReturn( [ 'enabled' => true ] );
 		$req->shouldReceive( 'get_params' )->andReturn( [ 'enabled' => true ] );
 

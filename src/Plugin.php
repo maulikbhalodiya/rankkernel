@@ -21,6 +21,7 @@ use RankKernel\Modules\Analysis\AnalysisModule;
 use RankKernel\Modules\Breadcrumbs\BreadcrumbsModule;
 use RankKernel\Modules\InstantIndexing\InstantIndexingModule;
 use RankKernel\Modules\Importer\ImporterModule;
+use RankKernel\Modules\ImageSeo\ImageSeoModule;
 use RankKernel\Modules\Metadata\MetadataModule;
 use RankKernel\Modules\ModuleEnableMap;
 use RankKernel\Modules\ModuleManager;
@@ -155,6 +156,7 @@ final class Plugin {
 			add_action( 'admin_menu', [ $adminMenu, 'addMonitorPage' ] );
 			add_action( 'admin_menu', [ $adminMenu, 'addInstantIndexingPage' ] );
 			add_action( 'admin_menu', [ $adminMenu, 'addImporterPage' ] );
+			add_action( 'admin_menu', [ $adminMenu, 'addImageSeoPage' ] );
 			add_action( 'admin_menu', [ $adminMenu, 'addSupportPage' ] );
 
 			/*
@@ -224,6 +226,10 @@ final class Plugin {
 		// Importer module (optional, default off, admin screen only).
 		$importerModule = new ImporterModule( $enableMap );
 		$moduleManager->register( $importerModule );
+
+		// Image SEO module (optional, default off).
+		$imageSeoModule = new ImageSeoModule( null, $enableMap );
+		$moduleManager->register( $imageSeoModule );
 
 		add_action( 'init', [ $migrationRunner, 'maybeRun' ], 10 );
 

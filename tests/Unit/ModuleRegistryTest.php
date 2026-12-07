@@ -92,10 +92,11 @@ final class ModuleRegistryTest extends TestCase {
 		$this->assertSame( 'Robots.txt & .htaccess', ModuleRegistry::label( 'robots' ) );
 		$this->assertSame( 'A read only REST payload for headless builds. Planned.', ModuleRegistry::label( 'headless' ) );
 		$this->assertSame( 'Importer', ModuleRegistry::label( 'importer' ) );
-		$this->assertContains( 'image-seo', ModuleRegistry::PLANNED );
+		$this->assertSame( 'Automatic image alt text and media library inventory.', ModuleRegistry::label( 'image-seo' ) );
 		$this->assertContains( 'gutenberg', ModuleRegistry::PLANNED );
 		$this->assertTrue( ModuleRegistry::isPlanned( 'gutenberg' ) );
 		$this->assertTrue( ModuleRegistry::isPlanned( 'ai' ) );
+		$this->assertFalse( ModuleRegistry::isPlanned( 'image-seo' ) );
 		$this->assertFalse( ModuleRegistry::isPlanned( 'metadata' ) );
 	}
 
