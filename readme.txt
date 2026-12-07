@@ -4,7 +4,7 @@ Tags: seo, meta tags, xml sitemap, schema, redirects
 Requires at least: 6.5
 Tested up to: 7.1
 Requires PHP: 8.2
-Stable tag: 0.1.2
+Stable tag: 0.2.0
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -128,6 +128,12 @@ Uninstalling the plugin removes the plugin's own log tables and its transients. 
 
 == Changelog ==
 
+= 0.2.0 =
+* Custom post types: changing a published post slug now creates an automatic 301 redirect to the new URL when saved by a user who can manage site settings. Existing manual redirects are never overwritten, and no redirects are created for drafts.
+* 404 log: export the current filtered 404 list to CSV. Exports larger than 10,000 rows are refused with an explicit message instead of delivering a truncated file, and spreadsheet formula protection from earlier releases still applies.
+* Settings transfer: export portable SEO settings as a versioned JSON file and import them on another site after an on-screen review step. Credentials, media IDs, post data, logs, redirects and module state are never transferred.
+* Primary term: choose a representative category or taxonomy term per post for breadcrumbs, breadcrumb structured data and the category name. Posts without a selection keep the previous behavior, and invalid selections fall back safely.
+
 = 0.1.2 =
 * Fixed block-editor metadata updates that could overwrite another field edited in quick succession.
 * Social previews in the Classic Editor and block editor now follow the same image and card fallbacks as the frontend, including attachment identity and the sitewide default image.
@@ -155,6 +161,9 @@ Uninstalling the plugin removes the plugin's own log tables and its transients. 
 * Initial release: metadata engine, XML sitemaps, schema, breadcrumbs, redirects, 404 monitor, importer, robots, IndexNow, REST API, migrations, uninstall purge, plus bootstrap, ModuleManager and SettingsStore.
 
 == Upgrade Notice ==
+
+= 0.2.0 =
+New capabilities: automatic custom post type redirects, downloadable 404 reports, portable settings transfer and primary taxonomy term selection. No database migration is required.
 
 = 0.1.2 =
 Maintenance update for block-editor metadata reliability, social previews, snippet editor accessibility, schema author references, social image validation and redirect CSV export safety. No database migration is required.
