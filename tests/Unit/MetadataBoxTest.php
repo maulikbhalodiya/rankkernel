@@ -16,6 +16,7 @@ use PHPUnit\Framework\TestCase;
 use RankKernel\Admin\MetadataBox;
 use RankKernel\Modules\Metadata\Context;
 use RankKernel\Modules\Metadata\MetaPayload;
+use RankKernel\Modules\Metadata\PrimaryTerm;
 use RankKernel\Modules\Metadata\TagsReplacer;
 use RankKernel\Modules\ModuleEnableMap;
 use RankKernel\Settings\SettingsStore;
@@ -186,6 +187,9 @@ final class MetadataBoxTest extends TestCase {
 		Functions\when( 'get_post_field' )->justReturn( '' );
 		Functions\when( 'wp_strip_all_tags' )->alias( static fn ( string $s ): string => strip_tags( $s ) ); // phpcs:ignore WordPress.WP.AlternativeFunctions.strip_tags_strip_tags -- stub asserts plain strip_tags behavior, WordPress is not loaded in unit tests.
 		Functions\when( 'get_the_date' )->justReturn( '' );
+		Functions\when( 'get_object_taxonomies' )->justReturn( [] );
+		Functions\when( 'get_the_terms' )->justReturn( [] );
+		Functions\when( 'get_taxonomy' )->justReturn( false );
 		Functions\when( 'get_the_category' )->justReturn( [] );
 		Functions\when( 'get_the_author' )->justReturn( '' );
 		Functions\when( 'date_i18n' )->alias( static fn ( string $f, mixed $t = null ): string => gmdate( $f ) ); // phpcs:ignore Generic.CodeAnalysis.UnusedFunctionParameter.FoundAfterLastUsed -- stub mirrors the WordPress date_i18n signature.
@@ -1822,5 +1826,181 @@ final class MetadataBoxTest extends TestCase {
 		$box->localizedState( 7 );
 
 		$this->assertSame( 3, $calls, 'each attachment id must resolve once per request' );
+	}
+
+	/**
+	 * Stored primary term map returned by get post meta.
+	 *
+	 * @var array<string, int>
+	 */
+	private array $primaryMeta = [];
+
+	/**
+	 * Primary term maps captured from update post meta.
+	 *
+	 * @var array<int, mixed>
+	 */
+	private array $primaryWrites = [];
+
+	/**
+	 * Key-aware meta doubles for primary term tests.
+	 */
+	private function stubPrimaryMeta(): void {
+		Functions\when( 'get_post_meta' )->alias(
+			function ( int $id, string $key, bool $single ): mixed { // phpcs:ignore Generic.CodeAnalysis.UnusedFunctionParameter.FoundAfterLastUsed -- stub mirrors the WordPress get_post_meta signature.
+				if ( PrimaryTerm::META_KEY === $key ) {
+					return $this->primaryMeta;
+				}
+
+				return $this->storedMeta;
+			}
+		);
+		Functions\when( 'update_post_meta' )->alias(
+			function ( int $id, string $key, mixed $value ): bool {
+				if ( PrimaryTerm::META_KEY === $key ) {
+					$this->primaryMeta     = is_array( $value ) ? $value : [];
+					$this->primaryWrites[] = $value;
+
+					return true;
+				}
+
+				$this->savedMeta  = $value;
+				$this->storedMeta = $value;
+
+				return true;
+			}
+		);
+		Functions\when( 'get_object_taxonomies' )->alias(
+			static fn ( string $postType ): array => 'post' === $postType ? [ 'category' ] : []
+		);
+		Functions\when( 'get_taxonomy' )->alias(
+			static function ( string $taxonomy ): mixed {
+				if ( 'category' !== $taxonomy ) {
+					return false;
+				}
+
+				$labels                = new \stdClass();
+				$labels->singular_name = 'Category';
+
+				$tax         = new \stdClass();
+				$tax->public = true;
+				$tax->labels = $labels;
+
+				return $tax;
+			}
+		);
+		Functions\when( 'get_the_terms' )->alias(
+			function ( int $postId, string $taxonomy ): mixed {
+				if ( 'category' !== $taxonomy ) {
+					return [];
+				}
+
+				$alpha          = new \stdClass();
+				$alpha->term_id = 5;
+				$alpha->name    = 'Alpha';
+
+				$beta          = new \stdClass();
+				$beta->term_id = 9;
+				$beta->name    = 'Beta';
+
+				return [ $alpha, $beta ];
+			}
+		);
+	}
+
+	/**
+	 * Classic save persists a primary term selection alongside the payload.
+	 */
+	public function test_classic_save_persists_primary_term_selection(): void {
+		$this->stubPrimaryMeta();
+
+		$_POST = array_merge(
+			$this->classicPost(),
+			[ 'rankkernel_primary_terms' => [ 'category' => '9' ] ]
+		);
+
+		( $this->newBox() )->handleSave( 7, (object) [ 'ID' => 7 ] );
+
+		$this->assertSame( [ [ 'category' => 9 ] ], $this->primaryWrites );
+		$this->assertSame( 'My title', $this->savedMeta['title'] );
+	}
+
+	/**
+	 * A terms-only classic save is honored without payload fields.
+	 */
+	public function test_classic_save_honors_terms_only_post(): void {
+		$this->stubPrimaryMeta();
+
+		$_POST = [
+			'rankkernel_meta_nonce'    => 'valid',
+			'rankkernel_primary_terms' => [ 'category' => '5' ],
+		];
+
+		( $this->newBox() )->handleSave( 7, (object) [ 'ID' => 7 ] );
+
+		$this->assertSame( [ [ 'category' => 5 ] ], $this->primaryWrites );
+	}
+
+	/**
+	 * Classic save drops malformed primary term values without writing.
+	 */
+	public function test_classic_save_drops_malformed_primary_terms(): void {
+		$this->stubPrimaryMeta();
+
+		$_POST = array_merge(
+			$this->classicPost(),
+			[
+				'rankkernel_primary_terms' => [
+					'category' => 'abc',
+					'Bad Key!' => '5',
+				],
+			]
+		);
+
+		( $this->newBox() )->handleSave( 7, (object) [ 'ID' => 7 ] );
+
+		$this->assertSame( [], $this->primaryWrites );
+	}
+
+	/**
+	 * Classic save without primary fields leaves the stored map untouched.
+	 */
+	public function test_classic_save_leaves_primary_terms_untouched(): void {
+		$this->stubPrimaryMeta();
+		$this->primaryMeta = [ 'category' => 5 ];
+
+		$_POST = $this->classicPost();
+
+		( $this->newBox() )->handleSave( 7, (object) [ 'ID' => 7 ] );
+
+		$this->assertSame( [], $this->primaryWrites );
+		$this->assertSame( [ 'category' => 5 ], $this->primaryMeta );
+	}
+
+	/**
+	 * The classic box offers only assigned terms with an automatic default.
+	 */
+	public function test_render_shows_primary_term_control(): void {
+		$this->stubPrimaryMeta();
+
+		$html = $this->renderBox( 7 );
+
+		$this->assertStringContainsString( 'Primary Category', $html );
+		$this->assertStringContainsString( 'name="rankkernel_primary_terms[category]"', $html );
+		$this->assertStringContainsString( '>Automatic<', $html );
+		$this->assertStringContainsString( '>Alpha<', $html );
+		$this->assertStringContainsString( '>Beta<', $html );
+	}
+
+	/**
+	 * The classic box preselects the stored primary term.
+	 */
+	public function test_render_preselects_stored_primary_term(): void {
+		$this->stubPrimaryMeta();
+		$this->primaryMeta = [ 'category' => 9 ];
+
+		$html = $this->renderBox( 7 );
+
+		$this->assertStringContainsString( '<option value="9" selected="selected">', $html );
 	}
 }

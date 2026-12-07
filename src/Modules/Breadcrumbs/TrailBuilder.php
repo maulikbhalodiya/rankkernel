@@ -13,6 +13,7 @@ namespace RankKernel\Modules\Breadcrumbs;
 defined( 'ABSPATH' ) || exit;
 
 use RankKernel\Modules\Metadata\Context;
+use RankKernel\Modules\Metadata\PrimaryTerm;
 
 /**
  * Builds the single canonical breadcrumb trail for every context.
@@ -744,7 +745,23 @@ final class TrailBuilder {
 			return [];
 		}
 
-		$term   = $terms[0];
+		$term = $terms[0];
+
+		// An explicitly selected primary term wins over the lowest id
+		// default, but only when it is still assigned to this post. The
+		// resolver returns null for missing, invalid, unassigned or
+		// cross-taxonomy preferences, preserving the existing fallback.
+		$primary = PrimaryTerm::resolve( $postId, $taxonomy );
+
+		if ( null !== $primary ) {
+			foreach ( $terms as $candidate ) {
+				if ( isset( $candidate['term_id'] ) && (int) $candidate['term_id'] === $primary['term_id'] ) {
+					$term = $candidate;
+					break;
+				}
+			}
+		}
+
 		$termId = isset( $term['term_id'] ) ? (int) $term['term_id'] : 0;
 
 		if ( $termId <= 0 ) {

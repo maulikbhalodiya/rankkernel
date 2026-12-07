@@ -18,6 +18,7 @@ use RankKernel\Modules\Breadcrumbs\Item;
 use RankKernel\Modules\Breadcrumbs\TrailBuilder;
 use RankKernel\Modules\Breadcrumbs\BreadcrumbsSettings;
 use RankKernel\Modules\Metadata\Context;
+use RankKernel\Modules\Metadata\PrimaryTerm;
 use RankKernel\Settings\SettingsStore;
 use WP_Query;
 
@@ -180,6 +181,8 @@ final class BreadcrumbsTrailBuilderTest extends TestCase {
 	protected function setUp(): void {
 		parent::setUp();
 		\Brain\Monkey\setUp();
+
+		PrimaryTerm::resetCache();
 
 		$this->wpOptions = [
 			'show_on_front'  => 'posts',
@@ -1289,5 +1292,57 @@ final class BreadcrumbsTrailBuilderTest extends TestCase {
 			array_map( static fn ( Item $item ): string => $item->url(), $items ),
 			array_map( static fn ( array $crumb ): string => $crumb['url'], $schema )
 		);
+	}
+
+	/**
+	 * A selected primary term replaces the lowest id breadcrumb default.
+	 */
+	public function test_primary_term_overrides_lowest_id_default(): void {
+		$this->seedTwoTaxonomyPost();
+		$this->posts[11]               = $this->post( 11, 'post', 'Hello World' );
+		$this->termsMap['11:category'] = [
+			$this->term( 3, 'category', 'Tech', 'tech' ),
+			$this->term( 7, 'category', 'News', 'news' ),
+		];
+		$this->termsById[3]            = $this->term( 3, 'category', 'Tech', 'tech' );
+		$this->termsById[7]            = $this->term( 7, 'category', 'News', 'news' );
+		$this->postMeta                = [ 'category' => 7 ];
+
+		$q = $this->makeQuery( [ 'is_singular' => true ], 11 );
+
+		$items = $this->trail( $q );
+
+		$this->assertSame( [ 'Home', 'News', 'Hello World' ], $this->labels( $items ) );
+	}
+
+	/**
+	 * An unassigned primary term keeps the lowest id breadcrumb default.
+	 */
+	public function test_unassigned_primary_term_keeps_default(): void {
+		$this->seedTwoTaxonomyPost();
+		$this->posts[11]     = $this->post( 11, 'post', 'Hello World' );
+		$this->termsById[77] = $this->term( 77, 'category', 'Ghost', 'ghost' );
+		$this->postMeta      = [ 'category' => 77 ];
+
+		$q = $this->makeQuery( [ 'is_singular' => true ], 11 );
+
+		$items = $this->trail( $q );
+
+		$this->assertSame( [ 'Home', 'Tech', 'Hello World' ], $this->labels( $items ) );
+	}
+
+	/**
+	 * A cross-taxonomy primary term never leaks into another taxonomy branch.
+	 */
+	public function test_cross_taxonomy_primary_term_is_ignored(): void {
+		$this->seedTwoTaxonomyPost();
+		$this->posts[11] = $this->post( 11, 'post', 'Hello World' );
+		$this->postMeta  = [ 'category' => 9 ];
+
+		$q = $this->makeQuery( [ 'is_singular' => true ], 11 );
+
+		$items = $this->trail( $q );
+
+		$this->assertSame( [ 'Home', 'Tech', 'Hello World' ], $this->labels( $items ) );
 	}
 }

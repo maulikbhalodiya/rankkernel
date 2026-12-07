@@ -14,6 +14,7 @@ use Brain\Monkey\Functions;
 use Mockery;
 use PHPUnit\Framework\TestCase;
 use RankKernel\Modules\Metadata\Context;
+use RankKernel\Modules\Metadata\PrimaryTerm;
 use RankKernel\Modules\Metadata\TagsReplacer;
 use RankKernel\Settings\SettingsStore;
 use WP_Query;
@@ -30,6 +31,18 @@ final class TagsReplacerTest extends TestCase {
 	protected function setUp(): void {
 		parent::setUp();
 		\Brain\Monkey\setUp();
+
+		PrimaryTerm::resetCache();
+
+		// The primary term resolver runs inside token resolution, so every
+		// category token test needs its API surface stubbed. Defaults deny
+		// everything, preserving the historical fallback behavior.
+		Functions\when( 'get_post' )->justReturn( null );
+		Functions\when( 'get_object_taxonomies' )->justReturn( [] );
+		Functions\when( 'get_taxonomy' )->justReturn( false );
+		Functions\when( 'get_post_meta' )->justReturn( [] );
+		Functions\when( 'get_term' )->justReturn( null );
+		Functions\when( 'get_the_terms' )->justReturn( [] );
 
 		Functions\when( '__' )->alias( static fn ( string $v, string $d = '' ): string => $v ); // phpcs:ignore Generic.CodeAnalysis.UnusedFunctionParameter.FoundAfterLastUsed -- stub mirrors the WordPress __ signature.
 		Functions\when( 'sanitize_text_field' )->alias( static fn ( string $v ): string => trim( strip_tags( $v ) ) ); // phpcs:ignore WordPress.WP.AlternativeFunctions.strip_tags_strip_tags -- test asserts plain strip_tags behavior, WordPress is not loaded in unit tests.
@@ -735,5 +748,125 @@ final class TagsReplacerTest extends TestCase {
 
 		$this->assertSame( 'Page 3 of 10', $result );
 		$this->assertSame( 'rankkernel', $textDomainUsed, 'The __() translation helper must be invoked with text domain rankkernel.' );
+	}
+
+	/**
+	 * A selected primary category replaces core return order in the token.
+	 */
+	public function test_category_token_prefers_valid_primary_term(): void {
+		$ctx      = $this->makeContext( $this->makeQuery( 42, 'post' ) );
+		$replacer = new TagsReplacer();
+
+		$this->stubPrimaryTerm(
+			[ 'category' => 7 ],
+			$this->termObject( 7, 'category', 'Chosen' ),
+			[ $this->termObject( 7, 'category', 'Chosen' ), $this->termObject( 3, 'category', 'Tech' ) ]
+		);
+		Functions\when( 'get_the_category' )->alias(
+			static fn ( int $id ): array => 42 === $id ? [ (object) [ 'name' => 'Tech' ] ] : []
+		);
+
+		$this->assertSame( 'Chosen', $replacer->replace( $ctx, '%%category%%', 'title' ) );
+	}
+
+	/**
+	 * An unassigned primary category falls back to core return order.
+	 */
+	public function test_category_token_ignores_unassigned_primary_term(): void {
+		$ctx      = $this->makeContext( $this->makeQuery( 42, 'post' ) );
+		$replacer = new TagsReplacer();
+
+		$this->stubPrimaryTerm(
+			[ 'category' => 77 ],
+			$this->termObject( 77, 'category', 'Ghost' ),
+			[ $this->termObject( 3, 'category', 'Tech' ) ]
+		);
+		Functions\when( 'get_the_category' )->alias(
+			static fn ( int $id ): array => 42 === $id ? [ (object) [ 'name' => 'Tech' ] ] : []
+		);
+
+		$this->assertSame( 'Tech', $replacer->replace( $ctx, '%%category%%', 'title' ) );
+	}
+
+	/**
+	 * A missing primary term falls back instead of breaking the token.
+	 */
+	public function test_category_token_ignores_missing_primary_term(): void {
+		$ctx      = $this->makeContext( $this->makeQuery( 42, 'post' ) );
+		$replacer = new TagsReplacer();
+
+		$this->stubPrimaryTerm( [ 'category' => 4242 ], null, [ $this->termObject( 3, 'category', 'Tech' ) ] );
+		Functions\when( 'get_the_category' )->alias(
+			static fn ( int $id ): array => 42 === $id ? [ (object) [ 'name' => 'Tech' ] ] : []
+		);
+
+		$this->assertSame( 'Tech', $replacer->replace( $ctx, '%%category%%', 'title' ) );
+	}
+
+	/**
+	 * Make a term double.
+	 *
+	 * @param int    $id       Term id.
+	 * @param string $taxonomy Taxonomy slug.
+	 * @param string $name     Term name.
+	 * @return object The result.
+	 */
+	private function termObject( int $id, string $taxonomy, string $name ): object {
+		return (object) [
+			'term_id'  => $id,
+			'taxonomy' => $taxonomy,
+			'name'     => $name,
+			'slug'     => 'term-' . $id,
+		];
+	}
+
+	/**
+	 * Stub the WordPress APIs the primary term resolver reads.
+	 *
+	 * @param array<string, int> $prefs    Stored preference map.
+	 * @param object|null        $term     Term returned by id, null for missing.
+	 * @param object[]           $assigned Terms assigned to the post.
+	 */
+	private function stubPrimaryTerm( array $prefs, mixed $term, array $assigned ): void {
+		PrimaryTerm::resetCache();
+
+		Functions\when( 'get_post' )->alias(
+			static function ( int $id ): mixed {
+				return 42 === $id ? (object) [
+					'ID'        => 42,
+					'post_type' => 'post',
+				] : null;
+			}
+		);
+		Functions\when( 'get_object_taxonomies' )->alias(
+			static fn ( string $postType ): array => 'post' === $postType ? [ 'category', 'post_tag' ] : []
+		);
+		Functions\when( 'get_taxonomy' )->alias(
+			static function ( string $taxonomy ): mixed {
+				if ( ! in_array( $taxonomy, [ 'category', 'post_tag' ], true ) ) {
+					return false;
+				}
+
+				return (object) [
+					'name'   => $taxonomy,
+					'public' => true,
+				];
+			}
+		);
+		Functions\when( 'get_post_meta' )->alias(
+			static function ( int $postId, string $key, bool $single ) use ( $prefs ): mixed { // phpcs:ignore Generic.CodeAnalysis.UnusedFunctionParameter.FoundAfterLastUsed -- stub mirrors the WordPress get_post_meta signature.
+				if ( PrimaryTerm::META_KEY === $key ) {
+					return $prefs;
+				}
+
+				return [];
+			}
+		);
+		Functions\when( 'get_term' )->alias( static fn ( int $id ): mixed => $term ); // phpcs:ignore Generic.CodeAnalysis.UnusedFunctionParameter.Found -- stub mirrors the WordPress get_term signature.
+		Functions\when( 'get_the_terms' )->alias(
+			static function ( int $postId, string $taxonomy ) use ( $assigned ): mixed {
+				return 42 === $postId && 'category' === $taxonomy ? $assigned : [];
+			}
+		);
 	}
 }

@@ -13,8 +13,10 @@ namespace RankKernel\Admin;
 defined( 'ABSPATH' ) || exit;
 
 use RankKernel\Modules\Analysis\AnalysisScore;
+use RankKernel\Modules\Breadcrumbs\BreadcrumbsSettings;
 use RankKernel\Modules\Metadata\Context;
 use RankKernel\Modules\Metadata\MetaPayload;
+use RankKernel\Modules\Metadata\PrimaryTerm;
 use RankKernel\Modules\Metadata\TagsReplacer;
 use RankKernel\Modules\ModuleEnableMap;
 use RankKernel\Modules\Schema\SchemaTypes;
@@ -636,6 +638,8 @@ final class MetadataBox {
 		$schemaValidationMessages = $this->schemaValidationMessages( $schemaSelected, $schema );
 		$schemaValidationLabel    = '' === $schemaSelected ? 'Automatic' : $schemaSelected;
 
+		$primaryTermRows = $this->primaryTermRows( $postId );
+
 		$schemaRichResultsUrl = 'https://search.google.com/test/rich-results?url=' . rawurlencode( $previewUrl );
 		$schemaValidatorUrl   = 'https://validator.schema.org/';
 
@@ -708,6 +712,12 @@ final class MetadataBox {
 
 		$existing = $this->readPayload( $postId );
 		$merged   = $this->mergePosted( $existing );
+
+		// The primary term map lives in its own meta key so payload and
+		// term writes can never reshape each other. It saves under the
+		// same capability and nonce, before the unchanged-payload early
+		// return below, so a terms-only save is not skipped.
+		$this->savePrimaryTerms( $postId );
 
 		// update_post_meta() returns false both when the write fails and when
 		// the value is unchanged. Skip the write when nothing changed so an
@@ -793,30 +803,31 @@ final class MetadataBox {
 		$featuredAlt = AnalysisScore::featuredAlt( $postId );
 
 		$state = [
-			'postId'      => $postId,
-			'permalink'   => $permalink,
-			'siteUrl'     => $siteUrl,
-			'siteName'    => $siteName,
-			'homeUrl'     => $homeUrl,
-			'featuredAlt' => $featuredAlt,
-			'templates'   => [
+			'postId'       => $postId,
+			'permalink'    => $permalink,
+			'siteUrl'      => $siteUrl,
+			'siteName'     => $siteName,
+			'homeUrl'      => $homeUrl,
+			'featuredAlt'  => $featuredAlt,
+			'templates'    => [
 				'title'       => $titleEffective,
 				'description' => $descriptionEffective,
 			],
-			'tokens'      => $tokens,
-			'tokenLabels' => $tokenLabels,
-			'limits'      => [
+			'tokens'       => $tokens,
+			'tokenLabels'  => $tokenLabels,
+			'limits'       => [
 				'title'       => self::TITLE_LIMIT,
 				'description' => self::DESCRIPTION_LIMIT,
 			],
-			'defaults'    => [
+			'defaults'     => [
 				'siteDefaultImage'       => $socialPreview['siteDefaultImage'],
 				'featuredImage'          => $socialPreview['featuredImage'],
 				'ogAttachmentImage'      => $socialPreview['ogAttachmentImage'],
 				'twitterAttachmentImage' => $socialPreview['twitterAttachmentImage'],
 			],
-			'strings'     => $this->strings(),
-			'restPath'    => $this->restPath( $postId ),
+			'strings'      => $this->strings(),
+			'restPath'     => $this->restPath( $postId ),
+			'primaryTerms' => $this->localizedPrimaryTerms( $postId ),
 		];
 
 		// The path is the module enabled signal the local engine checks, so the
@@ -831,6 +842,43 @@ final class MetadataBox {
 		}
 
 		return $state;
+	}
+
+	/**
+	 * Build the primary term control data for the block editor.
+	 *
+	 * Eligibility mirrors the classic metabox rows. Assigned terms are
+	 * read live in the editor, so localization carries only the taxonomy
+	 * list and the stored selection.
+	 *
+	 * @param int $postId Current post id.
+	 * @return array{taxonomies: array<int, array{slug: string, label: string}>, selected: array<string, int>} The result.
+	 */
+	private function localizedPrimaryTerms( int $postId ): array {
+		$postType = '';
+
+		if ( $postId > 0 && function_exists( 'get_post_type' ) ) {
+			$postType = (string) get_post_type( $postId );
+		}
+
+		if ( '' === $postType ) {
+			$postType = $this->currentPostType();
+		}
+
+		if ( '' === $postType ) {
+			return [
+				'taxonomies' => [],
+				'selected'   => [],
+			];
+		}
+
+		$mapped   = ( new BreadcrumbsSettings() )->postTypeSettings( $postType );
+		$selected = function_exists( 'get_post_meta' ) ? get_post_meta( $postId, PrimaryTerm::META_KEY, true ) : null;
+
+		return [
+			'taxonomies' => PrimaryTerm::eligibleTaxonomies( $postType, (string) $mapped['primary_taxonomy'] ),
+			'selected'   => PrimaryTerm::sanitize( $selected ),
+		];
 	}
 
 	/**
@@ -1348,6 +1396,130 @@ final class MetadataBox {
 	}
 
 	/**
+	 * Save the posted primary term preferences to their own meta key.
+	 *
+	 * Runs under the same capability and nonce as the payload save. The
+	 * resolver revalidates assignment on every read, so this stores the
+	 * sanitized preference without deleting rows for terms that were
+	 * unassigned after the form rendered.
+	 *
+	 * @param int $postId Current post id.
+	 */
+	private function savePrimaryTerms( int $postId ): void {
+		// The scanner cannot follow the callback into PrimaryTerm::sanitize(), which keeps only valid slugs mapped to positive ids.
+		// phpcs:ignore WordPress.Security.NonceVerification.Missing, WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- verified in handleSave; PrimaryTerm::sanitize keeps only valid slugs mapped to positive ids.
+		$postedRaw = isset( $_POST['rankkernel_primary_terms'] ) && is_array( $_POST['rankkernel_primary_terms'] ) ? wp_unslash( $_POST['rankkernel_primary_terms'] ) : null;
+
+		if ( ! is_array( $postedRaw ) ) {
+			return;
+		}
+
+		$posted    = PrimaryTerm::sanitize( $postedRaw );
+		$stored    = function_exists( 'get_post_meta' ) ? get_post_meta( $postId, PrimaryTerm::META_KEY, true ) : null;
+		$storedMap = is_array( $stored ) ? $stored : [];
+
+		if ( $posted === $storedMap ) {
+			return;
+		}
+
+		$saved = update_post_meta( $postId, PrimaryTerm::META_KEY, $posted );
+
+		if ( false === $saved ) {
+			$this->saveStatus = 'save-failed';
+		}
+	}
+
+	/**
+	 * Build primary term control rows for the classic metabox.
+	 *
+	 * One row per eligible taxonomy, each listing the terms currently
+	 * assigned to the post. A stale stored preference falls back to
+	 * automatic in the control without deleting the stored row.
+	 *
+	 * @param int $postId Current post id.
+	 * @return array<int, array{slug: string, label: string, selected: int, terms: array<int, array{id: int, name: string}>}> Rows.
+	 */
+	private function primaryTermRows( int $postId ): array {
+		$postType = function_exists( 'get_post_type' ) ? (string) get_post_type( $postId ) : '';
+
+		if ( '' === $postType ) {
+			return [];
+		}
+
+		$mapped   = ( new BreadcrumbsSettings() )->postTypeSettings( $postType );
+		$eligible = PrimaryTerm::eligibleTaxonomies( $postType, (string) $mapped['primary_taxonomy'] );
+
+		if ( [] === $eligible ) {
+			return [];
+		}
+
+		$stored    = function_exists( 'get_post_meta' ) ? get_post_meta( $postId, PrimaryTerm::META_KEY, true ) : null;
+		$storedMap = is_array( $stored ) ? $stored : [];
+		$rows      = [];
+
+		foreach ( $eligible as $taxonomy ) {
+			$slug    = $taxonomy['slug'];
+			$options = [];
+
+			if ( function_exists( 'get_the_terms' ) ) {
+				$terms = get_the_terms( $postId, $slug );
+
+				if ( is_array( $terms ) ) {
+					foreach ( $terms as $term ) {
+						if ( ! is_object( $term ) ) {
+							continue;
+						}
+
+						$termVars = get_object_vars( $term );
+
+						if ( ! isset( $termVars['term_id'], $termVars['name'] ) ) {
+							continue;
+						}
+
+						$options[] = [
+							'id'   => (int) $termVars['term_id'],
+							'name' => (string) $termVars['name'],
+						];
+					}
+
+					usort(
+						$options,
+						static function ( array $a, array $b ): int {
+							return strnatcasecmp( (string) $a['name'], (string) $b['name'] );
+						}
+					);
+				}
+			}
+
+			$selected = isset( $storedMap[ $slug ] ) ? (int) $storedMap[ $slug ] : 0;
+
+			if ( $selected > 0 ) {
+				$assigned = false;
+
+				foreach ( $options as $option ) {
+					if ( $option['id'] === $selected ) {
+						$assigned = true;
+						break;
+					}
+				}
+
+				if ( ! $assigned ) {
+					$selected = 0;
+				}
+			}
+
+			$rows[] = [
+				'slug'     => $slug,
+				'label'    => $taxonomy['label'],
+				'selected' => $selected,
+				'terms'    => $options,
+			];
+		}
+
+		return $rows;
+	}
+
+	/**
 	 * Whether the metabox fields posted with this request.
 	 *
 	 * @return bool The result.
@@ -1355,6 +1527,11 @@ final class MetadataBox {
 	private function hasPostedFields(): bool {
 		// phpcs:ignore WordPress.Security.NonceVerification.Missing -- presence-only guard that runs before nonce verification, reads no posted value.
 		if ( isset( $_POST[ self::FIELDS_FIELD ] ) ) {
+			return true;
+		}
+
+		// phpcs:ignore WordPress.Security.NonceVerification.Missing -- presence-only guard that runs before nonce verification, reads no posted value.
+		if ( isset( $_POST['rankkernel_primary_terms'] ) ) {
 			return true;
 		}
 
