@@ -565,6 +565,36 @@
 		return 'string' === typeof value ? value : '';
 	}
 
+	// Primary term preferences live in their own meta key so sidebar
+	// writes can never reshape the metadata object or be dropped by its
+	// normalization, and vice versa. The editor merges meta keys, so a
+	// pending title edit survives a primary term change untouched.
+	var PRIMARY_TERMS_KEY = '_rankkernel_primary_terms';
+	var MAX_PRIMARY_TERMS = 20;
+
+	function sanitizePrimaryTerms( value ) {
+		var out = {};
+		if ( ! value || 'object' !== typeof value || Array.isArray( value ) ) {
+			return out;
+		}
+		var count = 0;
+		Object.keys( value ).forEach( function ( taxonomy ) {
+			if ( count >= MAX_PRIMARY_TERMS ) {
+				return;
+			}
+			if ( ! /^[a-z0-9_\-]{1,32}$/.test( taxonomy ) ) {
+				return;
+			}
+			var id = parseInt( value[ taxonomy ], 10 );
+			if ( ! id || id <= 0 ) {
+				return;
+			}
+			out[ taxonomy ] = id;
+			count++;
+		} );
+		return out;
+	}
+
 	function withMeta( meta ) {
 		var base = defaultMeta();
 		var input = meta && 'object' === typeof meta ? meta : {};
@@ -2328,38 +2358,9 @@
 			editPost( { meta: payload } );
 		}
 
-		// Primary term preferences live in their own meta key so sidebar
-		// writes can never reshape the metadata object or be dropped by
-		// its normalization, and vice versa. The editor merges meta keys,
-		// so a pending title edit survives a primary term change untouched.
-		var PRIMARY_TERMS_KEY = '_rankkernel_primary_terms';
-		var MAX_PRIMARY_TERMS = 20;
-
-		function sanitizePrimaryTerms( value ) {
-			var out = {};
-			if ( ! value || 'object' !== typeof value || Array.isArray( value ) ) {
-				return out;
-			}
-			var count = 0;
-			Object.keys( value ).forEach( function ( taxonomy ) {
-				if ( count >= MAX_PRIMARY_TERMS ) {
-					return;
-				}
-				if ( ! /^[a-z0-9_\-]{1,32}$/.test( taxonomy ) ) {
-					return;
-				}
-				var id = parseInt( value[ taxonomy ], 10 );
-				if ( ! id || id <= 0 ) {
-					return;
-				}
-				out[ taxonomy ] = id;
-				count++;
-			} );
-			return out;
-		}
-
-		// Latest stored map from the editor store, falling back to the
-		// server localized selection before the first edit lands.
+		// Primary term writes merge into the editor meta under their own
+		// key. readPrimaryTerms prefers the live editor store and falls
+		// back to the localized selection before the first edit lands.
 		function readPrimaryTerms() {
 			try {
 				var editor = window.wp && window.wp.data && 'function' === typeof window.wp.data.select
@@ -2466,11 +2467,7 @@
 			} );
 		}
 
-		function primaryTermSection() {
-			var list = ( cfg.primaryTerms && cfg.primaryTerms.taxonomies ) || [];
-			if ( 0 === list.length ) {
-				return null;
-			}
+		function PrimaryTermSection() {
 			var stored = useSelect( function ( select ) {
 				try {
 					var editor = select( 'core/editor' );
@@ -2483,6 +2480,10 @@
 				}
 				return sanitizePrimaryTerms( cfg.primaryTerms && cfg.primaryTerms.selected ? cfg.primaryTerms.selected : {} );
 			}, [] );
+			var list = ( cfg.primaryTerms && cfg.primaryTerms.taxonomies ) || [];
+			if ( 0 === list.length ) {
+				return null;
+			}
 			function handlePrimaryChange( slug, id ) {
 				if ( ! requireStore() ) {
 					return;
@@ -3256,7 +3257,7 @@
 					{ className: 'rk-panel-block rk-canonical-block' },
 					canonicalRow()
 				),
-				primaryTermSection()
+				el( PrimaryTermSection, null )
 			);
 		}
 

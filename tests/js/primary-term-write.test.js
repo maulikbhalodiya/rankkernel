@@ -22,6 +22,22 @@ function source() {
 	return readFileSync( path.join( root, 'assets', 'js', 'metadata-sidebar.js' ), 'utf8' );
 }
 
+function outerFunction( code, name ) {
+	const start = code.indexOf( '\n\tfunction ' + name + '(' );
+	assert.notEqual( start, -1, name + ' must exist at file scope' );
+	const end = code.indexOf( '\n\tfunction ', start + 10 );
+	assert.notEqual( end, -1, name + ' must end before the next file-scope function' );
+	return code.slice( start, end );
+}
+
+function nestedFunction( code, name, after ) {
+	const start = code.indexOf( 'function ' + name + '(', after );
+	assert.notEqual( start, -1, name + ' must exist' );
+	const end = code.indexOf( 'function PrimaryTermSelect(', start );
+	assert.notEqual( end, -1, name + ' must end before the select component' );
+	return code.slice( start, end );
+}
+
 test( 'primary term writes use a separate meta key', () => {
 	const code = source();
 	assert.ok(
@@ -46,14 +62,10 @@ test( 'primary term selection never passes through metadata normalization', () =
 } );
 
 test( 'primary term sanitizer keeps positive ids and drops everything else', () => {
+	const code = source();
 	const sandbox = {};
 	vm.runInNewContext(
-		'var MAX_PRIMARY_TERMS = 20;\n' +
-		source().slice(
-			source().indexOf( 'function sanitizePrimaryTerms(' ),
-			source().indexOf( 'function readPrimaryTerms(' )
-		) +
-		'\nresult = sanitizePrimaryTerms;',
+		'var MAX_PRIMARY_TERMS = 20;\n' + outerFunction( code, 'sanitizePrimaryTerms' ) + '\nresult = sanitizePrimaryTerms;',
 		sandbox
 	);
 	const sanitize = sandbox.result;
@@ -65,15 +77,27 @@ test( 'primary term sanitizer keeps positive ids and drops everything else', () 
 	assert.equal( JSON.stringify( sanitize( [] ) ), '{}' );
 } );
 
+test( 'the primary term section is a real component with unconditional hooks', () => {
+	const code = source();
+	assert.ok(
+		code.includes( 'el( PrimaryTermSection, null )' ),
+		'the section must mount as a component so hooks stay ordered across tab switches'
+	);
+	const start = code.indexOf( 'function PrimaryTermSection(' );
+	assert.notEqual( start, -1, 'PrimaryTermSection must exist' );
+	const end = code.indexOf( 'function PrimaryTermSelect(', start );
+	const body = code.slice( start, end );
+	const hookAt = body.indexOf( 'useSelect(' );
+	assert.notEqual( hookAt, -1, 'the section must subscribe to the editor store' );
+	const earlyReturn = body.indexOf( 'return null' );
+	assert.ok(
+		-1 === earlyReturn || hookAt < earlyReturn,
+		'no early return may precede the store subscription'
+	);
+} );
+
 test( 'a primary term write preserves pending metadata edits', () => {
 	const code = source();
-	const prelude = [
-		'var PRIMARY_TERMS_KEY =',
-		'function sanitizePrimaryTerms(',
-		'function writePrimaryTerms(',
-	];
-	prelude.forEach( ( marker ) => assert.ok( code.includes( marker ), marker + ' must exist' ) );
-
 	const store = {
 		meta: {
 			_rankkernel_meta_data: { title: 'Pending title' },
@@ -105,10 +129,10 @@ test( 'a primary term write preserves pending metadata edits', () => {
 		cfg: { primaryTerms: { selected: {} } },
 		result: null,
 	};
-	const start = code.indexOf( 'var PRIMARY_TERMS_KEY =' );
-	const end = code.indexOf( 'function primaryTermRestBase(' );
+	const prelude = 'var PRIMARY_TERMS_KEY = \'_rankkernel_primary_terms\';\nvar MAX_PRIMARY_TERMS = 20;\n' +
+		outerFunction( code, 'sanitizePrimaryTerms' ) + '\n';
 	vm.runInNewContext(
-		code.slice( start, end ) + '\nresult = writePrimaryTerms;',
+		prelude + nestedFunction( code, 'writePrimaryTerms', 0 ) + '\nresult = writePrimaryTerms;',
 		sandbox
 	);
 	sandbox.result( { category: 7 } );
@@ -116,7 +140,7 @@ test( 'a primary term write preserves pending metadata edits', () => {
 	assert.equal( JSON.stringify( store.meta._rankkernel_primary_terms ), JSON.stringify( { category: 7 } ) );
 } );
 
-test( 'clearing a primary term removes only its own taxonomy entry', () => {
+test( 'reading stored preferences prefers the live editor store', () => {
 	const code = source();
 	const sandbox = {
 		window: {
@@ -142,11 +166,12 @@ test( 'clearing a primary term removes only its own taxonomy entry', () => {
 		sent: null,
 		result: null,
 	};
-	const start = code.indexOf( 'function readPrimaryTerms(' );
-	const end = code.indexOf( 'function primaryTermRestBase(' );
+	const readStart = code.indexOf( 'function readPrimaryTerms(' );
+	assert.notEqual( readStart, -1, 'readPrimaryTerms must exist' );
+	const prelude = 'var PRIMARY_TERMS_KEY = \'_rankkernel_primary_terms\';\nvar MAX_PRIMARY_TERMS = 20;\n' +
+		outerFunction( code, 'sanitizePrimaryTerms' ) + '\n';
 	vm.runInNewContext(
-		code.slice( code.indexOf( 'var PRIMARY_TERMS_KEY =' ), code.indexOf( 'function readPrimaryTerms(' ) ) +
-		code.slice( start, end ) +
+		prelude + code.slice( readStart, code.indexOf( 'function writePrimaryTerms(', readStart ) ) +
 		'\nresult = { read: readPrimaryTerms };',
 		sandbox
 	);
