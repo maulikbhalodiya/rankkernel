@@ -2320,6 +2320,35 @@ final class SettingsPageTest extends TestCase {
 	}
 
 	/**
+	 * Portable settings validation denies an unauthorized user before any upload handling.
+	 */
+	public function test_transfer_validate_requires_capability(): void {
+		$page = $this->makePage();
+
+		Functions\when( 'current_user_can' )->justReturn( false );
+		Functions\expect( 'update_option' )->never();
+		Functions\expect( 'check_admin_referer' )->never();
+		Functions\expect( 'set_transient' )->never();
+
+		$_SERVER['REQUEST_METHOD'] = 'POST';
+		$_POST                     = [
+			'rk_transfer_validate' => '1',
+			'_wpnonce'             => 'valid',
+		];
+
+		$this->expectException( \RuntimeException::class );
+		$this->expectExceptionMessage( 'wp_die' );
+
+		ob_start();
+		try {
+			$page->maybeHandleSave();
+		} finally {
+			ob_end_clean();
+			$_POST = [];
+		}
+	}
+
+	/**
 	 * Portable settings export downloads only allowlisted fields.
 	 */
 	public function test_transfer_export_downloads_allowlisted_json(): void {
