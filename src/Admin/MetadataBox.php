@@ -1398,10 +1398,13 @@ final class MetadataBox {
 	/**
 	 * Save the posted primary term preferences to their own meta key.
 	 *
-	 * Runs under the same capability and nonce as the payload save. The
-	 * resolver revalidates assignment on every read, so this stores the
-	 * sanitized preference without deleting rows for terms that were
-	 * unassigned after the form rendered.
+	 * Runs under the same capability and nonce as the payload save. Only
+	 * taxonomies present in the submitted form are touched: posted values
+	 * replace the stored preference (or clear it), while preferences for
+	 * taxonomies the form did not render, for example currently
+	 * ineligible taxonomies or controls disabled for lack of assigned
+	 * terms, are preserved. The resolver revalidates assignment on every
+	 * read, so a stale preference can never select an unassigned term.
 	 *
 	 * @param int $postId Current post id.
 	 */
@@ -1417,12 +1420,25 @@ final class MetadataBox {
 		$posted    = PrimaryTerm::sanitize( $postedRaw );
 		$stored    = function_exists( 'get_post_meta' ) ? get_post_meta( $postId, PrimaryTerm::META_KEY, true ) : null;
 		$storedMap = is_array( $stored ) ? $stored : [];
+		$merged    = $storedMap;
 
-		if ( $posted === $storedMap ) {
+		foreach ( $postedRaw as $taxonomy => $rawValue ) {
+			if ( ! is_string( $taxonomy ) || 1 !== preg_match( '/^[a-z0-9_\-]{1,32}$/', $taxonomy ) ) {
+				continue;
+			}
+
+			if ( isset( $posted[ $taxonomy ] ) ) {
+				$merged[ $taxonomy ] = $posted[ $taxonomy ];
+			} else {
+				unset( $merged[ $taxonomy ] );
+			}
+		}
+
+		if ( $merged === $storedMap ) {
 			return;
 		}
 
-		$saved = update_post_meta( $postId, PrimaryTerm::META_KEY, $posted );
+		$saved = update_post_meta( $postId, PrimaryTerm::META_KEY, $merged );
 
 		if ( false === $saved ) {
 			$this->saveStatus = 'save-failed';

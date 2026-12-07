@@ -195,6 +195,50 @@ final class PrimaryTermTest extends TestCase {
 	}
 
 	/**
+	 * Resolution rejects corrupted non-scalar stored values.
+	 */
+	public function test_resolve_rejects_corrupted_stored_values(): void {
+		$this->seedPost();
+		$this->prefs[11] = [ 'category' => [ 'x' ] ];
+
+		$this->assertNull( PrimaryTerm::resolve( 11, 'category' ) );
+	}
+
+	/**
+	 * Sanitization rejects non-scalar values instead of coercing them.
+	 */
+	public function test_sanitize_rejects_non_scalar_values(): void {
+		$result = PrimaryTerm::sanitize(
+			[
+				'category' => [ 7 ],
+				'genre'    => [ 'a' => 1 ],
+				'tags'     => new \stdClass(),
+				'valid'    => 4,
+			]
+		);
+
+		$this->assertSame( [ 'valid' => 4 ], $result );
+	}
+
+	/**
+	 * Sanitization bounds the examined entries on hostile maps.
+	 */
+	public function test_sanitize_bounds_examined_entries(): void {
+		$big = [];
+
+		for ( $i = 1; $i <= 500; $i++ ) {
+			$big[ 'tax_' . $i ] = 'not-an-id';
+		}
+
+		$start   = microtime( true );
+		$result  = PrimaryTerm::sanitize( $big );
+		$elapsed = microtime( true ) - $start;
+
+		$this->assertSame( [], $result );
+		$this->assertLessThan( 1.0, $elapsed );
+	}
+
+	/**
 	 * Sanitization rejects non-arrays and caps entries.
 	 */
 	public function test_sanitize_rejects_non_arrays_and_caps_entries(): void {

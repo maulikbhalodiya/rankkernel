@@ -585,7 +585,11 @@
 			if ( ! /^[a-z0-9_\-]{1,32}$/.test( taxonomy ) ) {
 				return;
 			}
-			var id = parseInt( value[ taxonomy ], 10 );
+			var raw = value[ taxonomy ];
+			if ( raw !== null && 'object' === typeof raw ) {
+				return;
+			}
+			var id = parseInt( raw, 10 );
 			if ( ! id || id <= 0 ) {
 				return;
 			}
@@ -1474,6 +1478,9 @@
 	// an optional help line below.
 	function SelectRow( props ) {
 		var id = props.id;
+		var helpId = props.describedBy ? id + '-help' : null;
+		var noteId = props.describedBy && props.note ? id + '-note' : null;
+		var describedBy = [ helpId, noteId ].filter( Boolean ).join( ' ' ) || null;
 		return el(
 			'div',
 			{ className: 'rk-select-field' },
@@ -1488,6 +1495,7 @@
 						className: 'rk-select',
 						value: props.value,
 						disabled: props.disabled,
+						'aria-describedby': describedBy,
 						onChange: function ( event ) { props.onChange( event.target.value ); }
 					},
 					props.options.map( function ( option ) {
@@ -1496,8 +1504,8 @@
 				),
 				el( 'span', { className: 'rk-icon rk-select-chevron', 'aria-hidden': 'true' }, 'expand_more' )
 			),
-			props.help ? el( 'p', { className: 'description' }, props.help ) : null,
-			props.note ? el( 'p', { className: 'description rk-select-note' }, props.note ) : null
+			props.help ? el( 'p', { className: 'description', id: helpId }, props.help ) : null,
+			props.note ? el( 'p', { className: 'description rk-select-note', id: noteId }, props.note ) : null
 		);
 	}
 
@@ -2185,6 +2193,144 @@
 		);
 	}
 
+	function primaryTermRestBase( slug, taxonomy ) {
+		if ( taxonomy && 'string' === typeof taxonomy.rest_base && '' !== taxonomy.rest_base ) {
+			return taxonomy.rest_base;
+		}
+		if ( 'category' === slug ) {
+			return 'categories';
+		}
+		if ( 'post_tag' === slug ) {
+			return 'tags';
+		}
+		return slug;
+	}
+
+	function PrimaryTermSelect( props ) {
+		var taxonomy = props.taxonomy;
+		var selected = props.selected;
+		var onChange = props.onChange;
+		var slug = taxonomy.slug;
+		var taxRecord = useSelect( function ( select ) {
+			try {
+				var core = select( 'core' );
+				return core && core.getTaxonomy ? core.getTaxonomy( slug ) : null;
+			} catch ( e ) {
+				return null;
+			}
+		}, [ slug ] );
+		var taxFinished = useSelect( function ( select ) {
+			try {
+				var core = select( 'core' );
+				return ! ( core && core.hasFinishedResolution ) || core.hasFinishedResolution( 'getTaxonomy', [ slug ] );
+			} catch ( e ) {
+				return true;
+			}
+		}, [ slug ] );
+		var restBase = primaryTermRestBase( slug, taxRecord );
+		var assignedIds = useSelect( function ( select ) {
+			try {
+				var editor = select( 'core/editor' );
+				var value = editor && editor.getEditedPostAttribute ? editor.getEditedPostAttribute( restBase ) : null;
+				if ( Array.isArray( value ) ) {
+					return value.filter( function ( id ) { return 'number' === typeof id && id > 0; } );
+				}
+			} catch ( e ) {
+				// Fall through to no assignments.
+			}
+			return [];
+		}, [ restBase ] );
+		var assignedKey = assignedIds.join( ',' );
+		var termRecords = useSelect( function ( select ) {
+			if ( 0 === assignedIds.length ) {
+				return [];
+			}
+			try {
+				var core = select( 'core' );
+				var records = core && core.getEntityRecords ? core.getEntityRecords( 'taxonomy', slug, { include: assignedIds, per_page: 100, _fields: [ 'id', 'name' ] } ) : null;
+				if ( Array.isArray( records ) ) {
+					return records.filter( function ( record ) {
+						return record && 'number' === typeof record.id && assignedIds.indexOf( record.id ) >= 0 && 'string' === typeof record.name;
+					} );
+				}
+			} catch ( e ) {
+				// Fall through to no records.
+			}
+			return null;
+		}, [ slug, assignedKey ] );
+		var recordsReady = Array.isArray( termRecords );
+		var listedIds = recordsReady ? termRecords.map( function ( record ) { return record.id; } ) : [];
+		var selectedRecord = useSelect( function ( select ) {
+			if ( ! recordsReady || selected <= 0 || assignedIds.indexOf( selected ) < 0 || listedIds.indexOf( selected ) >= 0 ) {
+				return null;
+			}
+			try {
+				var core = select( 'core' );
+				var record = core && core.getEntityRecord ? core.getEntityRecord( 'taxonomy', slug, selected ) : null;
+				if ( record && 'number' === typeof record.id && 'string' === typeof record.name ) {
+					return record;
+				}
+			} catch ( e ) {
+				// Fall through to no single record.
+			}
+			return null;
+		}, [ slug, recordsReady, selected, assignedKey ] );
+		var displayIds = recordsReady ? termRecords.slice() : [];
+		if ( selectedRecord && listedIds.indexOf( selectedRecord.id ) < 0 && assignedIds.indexOf( selectedRecord.id ) >= 0 ) {
+			displayIds.push( selectedRecord );
+		}
+		var displayValue = assignedIds.indexOf( selected ) >= 0 ? selected : 0;
+		if ( taxFinished && ! taxRecord ) {
+			return null;
+		}
+		var options = [ { label: __( 'Automatic', 'rankkernel' ), value: 0 } ].concat(
+			displayIds.sort( function ( a, b ) {
+				return String( a.name ).localeCompare( String( b.name ) );
+			} ).map( function ( record ) {
+				return { label: record.name, value: record.id };
+			} )
+		);
+		var readyNote = recordsReady
+			? ( 0 === assignedIds.length ? __( 'Assign a term to this post first.', 'rankkernel' ) : __( 'Automatic keeps the current default.', 'rankkernel' ) )
+			: __( 'Loading terms…', 'rankkernel' );
+		return el( SelectRow, {
+			id: 'rk-primary-term-' + slug,
+			/* translators: %s: taxonomy label, e.g. Category. */
+			label: sprintf( __( 'Primary %s', 'rankkernel' ), taxonomy.label ),
+			help: __( 'Pick the representative term for breadcrumbs and the category name. Only terms already assigned to this post can be selected.', 'rankkernel' ),
+			note: readyNote,
+			describedBy: true,
+			disabled: ! recordsReady || 0 === assignedIds.length,
+			value: displayValue,
+			options: options,
+			onChange: function ( next ) {
+				onChange( slug, parseInt( next, 10 ) || 0 );
+			}
+		} );
+	}
+
+	function PrimaryTermSection( props ) {
+		var taxonomies = Array.isArray( props.taxonomies ) ? props.taxonomies : [];
+		var stored = props.stored && 'object' === typeof props.stored ? props.stored : {};
+		var onChange = props.onChange;
+		if ( 0 === taxonomies.length ) {
+			return null;
+		}
+		return el(
+			'div',
+			{ className: 'rk-panel-block rk-primary-terms-block' },
+			el( 'p', { className: 'description' }, __( 'Choose the term search engines see first when several apply. Selections only affect display, never the assigned terms, links or redirects.', 'rankkernel' ) ),
+			taxonomies.map( function ( taxonomy ) {
+				return el( PrimaryTermSelect, {
+					key: taxonomy.slug,
+					taxonomy: taxonomy,
+					selected: stored[ taxonomy.slug ] || 0,
+					onChange: onChange
+				} );
+			} )
+		);
+	}
+
 	function SidebarBody( props ) {
 		var tabState = useState( 'general' );
 		var activeTab = tabState[ 0 ];
@@ -2349,6 +2495,26 @@
 			return false;
 		}
 
+		var primaryTermsStored = useSelect( function () {
+			return readPrimaryTerms();
+		}, [] );
+
+		function handlePrimaryChange( slug, id ) {
+			if ( ! requireStore() ) {
+				return;
+			}
+			var next = {};
+			Object.keys( primaryTermsStored ).forEach( function ( key ) {
+				next[ key ] = primaryTermsStored[ key ];
+			} );
+			if ( id > 0 ) {
+				next[ slug ] = id;
+			} else {
+				delete next[ slug ];
+			}
+			writePrimaryTerms( next );
+		}
+
 		function writeMeta( next ) {
 			if ( ! requireStore() ) {
 				return;
@@ -2388,131 +2554,6 @@
 			editPost( { meta: payload } );
 		}
 
-		function primaryTermRestBase( slug, taxonomy ) {
-			if ( taxonomy && 'string' === typeof taxonomy.rest_base && '' !== taxonomy.rest_base ) {
-				return taxonomy.rest_base;
-			}
-			if ( 'category' === slug ) {
-				return 'categories';
-			}
-			if ( 'post_tag' === slug ) {
-				return 'tags';
-			}
-			return slug;
-		}
-
-		function PrimaryTermSelect( props ) {
-			var taxonomy = props.taxonomy;
-			var selected = props.selected;
-			var onChange = props.onChange;
-			var slug = taxonomy.slug;
-			var restBase = useSelect( function ( select ) {
-				try {
-					var core = select( 'core' );
-					var record = core && core.getTaxonomy ? core.getTaxonomy( slug ) : null;
-					return primaryTermRestBase( slug, record );
-				} catch ( e ) {
-					return primaryTermRestBase( slug, null );
-				}
-			}, [ slug ] );
-			var assignedIds = useSelect( function ( select ) {
-				try {
-					var editor = select( 'core/editor' );
-					var value = editor && editor.getEditedPostAttribute ? editor.getEditedPostAttribute( restBase ) : null;
-					if ( Array.isArray( value ) ) {
-						return value.filter( function ( id ) { return 'number' === typeof id && id > 0; } );
-					}
-				} catch ( e ) {
-					// Fall through to no assignments.
-				}
-				return [];
-			}, [ restBase ] );
-			var assignedKey = assignedIds.join( ',' );
-			var termRecords = useSelect( function ( select ) {
-				if ( 0 === assignedIds.length ) {
-					return [];
-				}
-				try {
-					var core = select( 'core' );
-					var records = core && core.getEntityRecords ? core.getEntityRecords( 'taxonomy', slug, { include: assignedIds, per_page: 100, _fields: [ 'id', 'name' ] } ) : null;
-					if ( Array.isArray( records ) ) {
-						return records.filter( function ( record ) {
-							return record && 'number' === typeof record.id && assignedIds.indexOf( record.id ) >= 0 && 'string' === typeof record.name;
-						} );
-					}
-				} catch ( e ) {
-					// Fall through to no records.
-				}
-				return [];
-			}, [ slug, assignedKey ] );
-			var displayValue = assignedIds.indexOf( selected ) >= 0 ? selected : 0;
-			var options = [ { label: __( 'Automatic', 'rankkernel' ), value: 0 } ].concat(
-				termRecords.slice().sort( function ( a, b ) {
-					return String( a.name ).localeCompare( String( b.name ) );
-				} ).map( function ( record ) {
-					return { label: record.name, value: record.id };
-				} )
-			);
-			return el( SelectRow, {
-				id: 'rk-primary-term-' + slug,
-				label: __( 'Primary', 'rankkernel' ) + ' ' + taxonomy.label,
-				help: __( 'Pick the representative term for breadcrumbs and the category name. Only terms already assigned to this post can be selected.', 'rankkernel' ),
-				note: 0 === assignedIds.length ? __( 'Assign a term to this post first.', 'rankkernel' ) : __( 'Automatic keeps the current default.', 'rankkernel' ),
-				disabled: 0 === assignedIds.length,
-				value: displayValue,
-				options: options,
-				onChange: function ( next ) {
-					onChange( slug, parseInt( next, 10 ) || 0 );
-				}
-			} );
-		}
-
-		function PrimaryTermSection() {
-			var stored = useSelect( function ( select ) {
-				try {
-					var editor = select( 'core/editor' );
-					var meta = editor && editor.getEditedPostAttribute ? editor.getEditedPostAttribute( 'meta' ) : null;
-					if ( meta && meta[ PRIMARY_TERMS_KEY ] && 'object' === typeof meta[ PRIMARY_TERMS_KEY ] ) {
-						return sanitizePrimaryTerms( meta[ PRIMARY_TERMS_KEY ] );
-					}
-				} catch ( e ) {
-					// Fall through to the localized selection.
-				}
-				return sanitizePrimaryTerms( cfg.primaryTerms && cfg.primaryTerms.selected ? cfg.primaryTerms.selected : {} );
-			}, [] );
-			var list = ( cfg.primaryTerms && cfg.primaryTerms.taxonomies ) || [];
-			if ( 0 === list.length ) {
-				return null;
-			}
-			function handlePrimaryChange( slug, id ) {
-				if ( ! requireStore() ) {
-					return;
-				}
-				var next = {};
-				Object.keys( stored ).forEach( function ( key ) {
-					next[ key ] = stored[ key ];
-				} );
-				if ( id > 0 ) {
-					next[ slug ] = id;
-				} else {
-					delete next[ slug ];
-				}
-				writePrimaryTerms( next );
-			}
-			return el(
-				'div',
-				{ className: 'rk-panel-block rk-primary-terms-block' },
-				el( 'p', { className: 'description' }, __( 'Choose the term search engines see first when several apply. Selections only affect display, never the assigned terms, links or redirects.', 'rankkernel' ) ),
-				list.map( function ( taxonomy ) {
-					return el( PrimaryTermSelect, {
-						key: taxonomy.slug,
-						taxonomy: taxonomy,
-						selected: stored[ taxonomy.slug ] || 0,
-						onChange: handlePrimaryChange
-					} );
-				} )
-			);
-		}
 
 		/**
 		 * Latest metadata from the editor store.
@@ -3257,7 +3298,11 @@
 					{ className: 'rk-panel-block rk-canonical-block' },
 					canonicalRow()
 				),
-				el( PrimaryTermSection, null )
+				el( PrimaryTermSection, {
+					taxonomies: ( cfg.primaryTerms && cfg.primaryTerms.taxonomies ) || [],
+					stored: primaryTermsStored,
+					onChange: handlePrimaryChange
+				} )
 			);
 		}
 

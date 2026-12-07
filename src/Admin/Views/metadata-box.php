@@ -304,12 +304,13 @@ if ( $schemaDisabled ) {
 						</select>
 						<span class="description" id="rankkernel-meta-primary-<?php echo esc_attr( $primaryTermRow['slug'] ); ?>-help"><?php echo esc_html__( 'Assign a term to this post first.', 'rankkernel' ); ?></span>
 					<?php else : ?>
-						<select id="rankkernel-meta-primary-<?php echo esc_attr( $primaryTermRow['slug'] ); ?>" name="rankkernel_primary_terms[<?php echo esc_attr( $primaryTermRow['slug'] ); ?>]">
+						<select id="rankkernel-meta-primary-<?php echo esc_attr( $primaryTermRow['slug'] ); ?>" name="rankkernel_primary_terms[<?php echo esc_attr( $primaryTermRow['slug'] ); ?>]" aria-describedby="rankkernel-meta-primary-<?php echo esc_attr( $primaryTermRow['slug'] ); ?>-help">
 							<option value="0" <?php echo selected( $primaryTermRow['selected'], 0, false ); ?>><?php echo esc_html__( 'Automatic', 'rankkernel' ); ?></option>
 							<?php foreach ( $primaryTermRow['terms'] as $primaryTermOption ) : ?>
 								<option value="<?php echo esc_attr( (string) $primaryTermOption['id'] ); ?>" <?php echo selected( $primaryTermRow['selected'], $primaryTermOption['id'], false ); ?>><?php echo esc_html( $primaryTermOption['name'] ); ?></option>
 							<?php endforeach; ?>
 						</select>
+						<span class="description" id="rankkernel-meta-primary-<?php echo esc_attr( $primaryTermRow['slug'] ); ?>-help"><?php echo esc_html__( 'Automatic keeps the current default.', 'rankkernel' ); ?></span>
 					<?php endif; ?>
 				</p>
 			<?php endforeach; ?>

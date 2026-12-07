@@ -1963,6 +1963,54 @@ final class MetadataBoxTest extends TestCase {
 	}
 
 	/**
+	 * Classic save merges posted taxonomies and preserves unposted ones.
+	 */
+	public function test_classic_save_merges_posted_taxonomies_only(): void {
+		$this->stubPrimaryMeta();
+		$this->primaryMeta = [
+			'category' => 5,
+			'genre'    => 9,
+		];
+
+		$_POST = array_merge(
+			$this->classicPost(),
+			[ 'rankkernel_primary_terms' => [ 'category' => '7' ] ]
+		);
+
+		( $this->newBox() )->handleSave( 7, (object) [ 'ID' => 7 ] );
+
+		$this->assertSame(
+			[
+				[
+					'category' => 7,
+					'genre'    => 9,
+				],
+			],
+			$this->primaryWrites
+		);
+	}
+
+	/**
+	 * Classic save clears a posted taxonomy without touching the rest.
+	 */
+	public function test_classic_save_clears_only_posted_taxonomy(): void {
+		$this->stubPrimaryMeta();
+		$this->primaryMeta = [
+			'category' => 5,
+			'genre'    => 9,
+		];
+
+		$_POST = array_merge(
+			$this->classicPost(),
+			[ 'rankkernel_primary_terms' => [ 'category' => '0' ] ]
+		);
+
+		( $this->newBox() )->handleSave( 7, (object) [ 'ID' => 7 ] );
+
+		$this->assertSame( [ [ 'genre' => 9 ] ], $this->primaryWrites );
+	}
+
+	/**
 	 * Classic save without primary fields leaves the stored map untouched.
 	 */
 	public function test_classic_save_leaves_primary_terms_untouched(): void {
@@ -1990,6 +2038,7 @@ final class MetadataBoxTest extends TestCase {
 		$this->assertStringContainsString( '>Automatic<', $html );
 		$this->assertStringContainsString( '>Alpha<', $html );
 		$this->assertStringContainsString( '>Beta<', $html );
+		$this->assertStringContainsString( 'aria-describedby="rankkernel-meta-primary-category-help"', $html );
 	}
 
 	/**

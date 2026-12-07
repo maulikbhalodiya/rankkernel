@@ -51,8 +51,10 @@ final class PrimaryTerm {
 	 * Sanitize a candidate preference map.
 	 *
 	 * Keeps only well-formed taxonomy slugs mapped to positive term ids.
-	 * Assignment is not checked here: terms may legitimately change after
-	 * a save, and the resolver enforces assignment on every read.
+	 * Non-scalar values are rejected outright so crafted arrays can never
+	 * coerce into a term id. Assignment is not checked here: terms may
+	 * legitimately change after a save, and the resolver enforces
+	 * assignment on every read.
 	 *
 	 * @param mixed $value Candidate value.
 	 * @return array<string, int> Sanitized map.
@@ -62,10 +64,21 @@ final class PrimaryTerm {
 			return [];
 		}
 
-		$out = [];
+		$out      = [];
+		$examined = 0;
 
 		foreach ( $value as $taxonomy => $termId ) {
+			// Legitimate maps hold a handful of entries. Bounding the
+			// examined slice keeps oversized hostile payloads cheap.
+			if ( ++$examined > 64 ) {
+				break;
+			}
+
 			if ( ! is_string( $taxonomy ) || 1 !== preg_match( '/^[a-z0-9_\-]{1,32}$/', $taxonomy ) ) {
+				continue;
+			}
+
+			if ( ! is_scalar( $termId ) ) {
 				continue;
 			}
 
@@ -254,7 +267,13 @@ final class PrimaryTerm {
 			return null;
 		}
 
-		$termId = (int) $prefs[ $taxonomy ];
+		$termId = $prefs[ $taxonomy ];
+
+		if ( ! is_scalar( $termId ) ) {
+			return null;
+		}
+
+		$termId = (int) $termId;
 
 		if ( $termId <= 0 ) {
 			return null;

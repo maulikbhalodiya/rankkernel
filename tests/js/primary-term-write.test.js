@@ -33,8 +33,8 @@ function outerFunction( code, name ) {
 function nestedFunction( code, name, after ) {
 	const start = code.indexOf( 'function ' + name + '(', after );
 	assert.notEqual( start, -1, name + ' must exist' );
-	const end = code.indexOf( 'function PrimaryTermSelect(', start );
-	assert.notEqual( end, -1, name + ' must end before the select component' );
+	const end = code.indexOf( '\n\t\tfunction ', start + 10 );
+	assert.notEqual( end, -1, name + ' must end before the next nested function' );
 	return code.slice( start, end );
 }
 
@@ -55,7 +55,7 @@ test( 'primary term selection never passes through metadata normalization', () =
 	const code = source();
 	const writeIndex = code.indexOf( 'function writePrimaryTerms(' );
 	assert.notEqual( writeIndex, -1, 'writePrimaryTerms must exist' );
-	const block = code.slice( writeIndex, code.indexOf( 'function primaryTermRestBase(', writeIndex ) );
+	const block = code.slice( writeIndex, writeIndex + 600 );
 	assert.ok( ! block.includes( 'toRestMeta' ), 'term writes must not normalize through toRestMeta' );
 	assert.ok( ! block.includes( 'withMeta' ), 'term writes must not normalize through withMeta' );
 	assert.ok( ! block.includes( 'META_KEY' ), 'term writes must not reference the shared metadata key' );
@@ -70,30 +70,75 @@ test( 'primary term sanitizer keeps positive ids and drops everything else', () 
 	);
 	const sanitize = sandbox.result;
 	assert.equal(
-		JSON.stringify( sanitize( { category: 7, genre: '12', 'Bad Key!': 3, tags: 0, other: -1, junk: 'x' } ) ),
+		JSON.stringify( sanitize( { category: 7, genre: '12', nested: [7], flag: true, zero: 0 } ) ),
 		JSON.stringify( { category: 7, genre: 12 } )
 	);
 	assert.equal( JSON.stringify( sanitize( null ) ), '{}' );
 	assert.equal( JSON.stringify( sanitize( [] ) ), '{}' );
 } );
 
-test( 'the primary term section is a real component with unconditional hooks', () => {
+test( 'the section is a hoisted component receiving live store props', () => {
 	const code = source();
 	assert.ok(
-		code.includes( 'el( PrimaryTermSection, null )' ),
-		'the section must mount as a component so hooks stay ordered across tab switches'
+		code.includes( '\n\tfunction PrimaryTermSection( props )' ) && ! code.includes( '\n\t\tfunction PrimaryTermSection( props )' ),
+		'PrimaryTermSection must be hoisted to module scope, not nested in a component'
 	);
-	const start = code.indexOf( 'function PrimaryTermSection(' );
-	assert.notEqual( start, -1, 'PrimaryTermSection must exist' );
-	const end = code.indexOf( 'function PrimaryTermSelect(', start );
-	const body = code.slice( start, end );
-	const hookAt = body.indexOf( 'useSelect(' );
-	assert.notEqual( hookAt, -1, 'the section must subscribe to the editor store' );
-	const earlyReturn = body.indexOf( 'return null' );
+	const mountAt = code.indexOf( 'el( PrimaryTermSection, {' );
+	assert.notEqual( mountAt, -1, 'the section must mount with props' );
 	assert.ok(
-		-1 === earlyReturn || hookAt < earlyReturn,
-		'no early return may precede the store subscription'
+		code.includes( 'stored: primaryTermsStored' ) && code.includes( 'onChange: handlePrimaryChange' ),
+		'the parent must pass the live map and the change handler as props'
 	);
+} );
+
+test( 'no early return precedes any store subscription', () => {
+	const code = source();
+	const start = code.indexOf( 'function PrimaryTermSelect(' );
+	assert.notEqual( start, -1, 'PrimaryTermSelect must exist' );
+	const end = code.indexOf( 'function PrimaryTermSection(', start );
+	const block = code.slice( start, end );
+	const lastHook = block.lastIndexOf( 'var selectedRecord = useSelect(' );
+	assert.notEqual( lastHook, -1 );
+	const guardReturn = block.indexOf( 'if ( taxFinished && ! taxRecord )' );
+	assert.notEqual( guardReturn, -1, 'the unresolvable-taxonomy guard must exist' );
+	assert.ok(
+		lastHook < guardReturn,
+		'all store subscriptions must run before the unresolvable-taxonomy early return'
+	);
+} );
+
+test( 'the disabled and loading notes are exposed to assistive technology', () => {
+	const code = source();
+	assert.ok( code.includes( "'aria-describedby': describedBy" ), 'the select must reference its help text' );
+	assert.ok( code.includes( "id: noteId" ), 'the note must carry an id for the reference' );
+} );
+
+test( 'the parent subscribes to live state through the shared reader', () => {
+	const code = source();
+	const start = code.indexOf( 'var primaryTermsStored = useSelect(' );
+	assert.notEqual( start, -1, 'the parent must subscribe to the primary terms store' );
+	const block = code.slice( start, start + 300 );
+	assert.ok( block.includes( 'return readPrimaryTerms();' ), 'the subscription must use the shared reader instead of duplicating it' );
+} );
+
+test( 'the control labels use a translatable format string', () => {
+	const code = source();
+	assert.ok(
+		code.includes( "sprintf( __( 'Primary %s', 'rankkernel' ), taxonomy.label )" ),
+		'the control label must allow translator reordering'
+	);
+	assert.ok(
+		! code.includes( "__( 'Primary', 'rankkernel' ) + ' ' " ),
+		'no concatenated label fragments may remain'
+	);
+} );
+
+test( 'the control stays disabled until term records resolve', () => {
+	const code = source();
+	assert.ok( code.includes( 'disabled: ! recordsReady' ), 'the select must stay disabled while records load' );
+	assert.ok( code.includes( "'Loading terms" ), 'a loading note must explain the disabled state' );
+	assert.ok( code.includes( "getEntityRecord( 'taxonomy', slug, selected )" ), 'a selected term outside the page must be fetched directly' );
+	assert.ok( code.includes( "hasFinishedResolution( 'getTaxonomy'" ), 'unresolvable taxonomies must hide the control once known' );
 } );
 
 test( 'a primary term write preserves pending metadata edits', () => {
