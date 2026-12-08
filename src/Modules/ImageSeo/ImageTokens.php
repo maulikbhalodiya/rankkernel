@@ -195,6 +195,35 @@ final class ImageTokens {
 	}
 
 	/**
+	 * Reduce a file path or URL to its bare stem.
+	 *
+	 * One helper for both the runtime (URL sources) and the bulk
+	 * suggester (media paths), so the two can never drift. Query and
+	 * fragment parts are dropped, directory parts are dropped, and an
+	 * explicit extension is removed. A name that is only an extension,
+	 * such as ".jpg", has no stem and returns empty.
+	 *
+	 * @param string $path File path or URL.
+	 * @return string Stem, possibly empty.
+	 */
+	public static function fileStem( string $path ): string {
+		$path  = (string) strtok( $path, '?#' );
+		$slash = max( (int) strrpos( $path, '/' ), (int) strrpos( $path, '\\' ) );
+		$base  = $slash > 0 ? substr( $path, $slash + 1 ) : $path;
+		$dot   = strrpos( $base, '.' );
+
+		if ( 0 === $dot ) {
+			return '';
+		}
+
+		if ( false !== $dot ) {
+			$base = substr( $base, 0, $dot );
+		}
+
+		return $base;
+	}
+
+	/**
 	 * Clean an attachment filename into human-readable words.
 	 *
 	 * Percent-decoding, extension stripped, underscores and dashes become
@@ -204,17 +233,7 @@ final class ImageTokens {
 	 * @return string Cleaned words or empty string.
 	 */
 	public static function cleanFilename( string $filename ): string {
-		$base = rawurldecode( $filename );
-		$dot  = strrpos( $base, '.' );
-
-		if ( false !== $dot && $dot > 0 ) {
-			$base = substr( $base, 0, $dot );
-		} elseif ( 0 === $dot ) {
-			// A leading dot with no stem (e.g. ".jpg") is not a name.
-			return '';
-		}
-
-		$base = ltrim( $base, '.' );
+		$base = self::fileStem( rawurldecode( $filename ) );
 
 		$base = str_replace( [ '_', '-' ], ' ', $base );
 		$base = (string) preg_replace( '/\s+/u', ' ', $base );

@@ -62,6 +62,24 @@ final class ImageSeoPage {
 	private const PER_PAGE = 50;
 
 	/**
+	 * Skip reason codes the screen can report.
+	 *
+	 * Fixed allowlist: the notice may only ever name one of these.
+	 *
+	 * @var string[]
+	 */
+	private const REASONS = [
+		'changed',
+		'deleted',
+		'ineligible',
+		'denied',
+		'empty',
+		'not_previewed',
+		'preview_missing',
+		'preview_invalid',
+	];
+
+	/**
 	 * Constructor.
 	 *
 	 * @param ImageSeoSettings|null $settings  Settings store, fresh one when null.
@@ -160,7 +178,9 @@ final class ImageSeoPage {
 		$error = isset( $_GET['rk_error'] ) && is_string( $_GET['rk_error'] ) ? sanitize_key( (string) wp_unslash( $_GET['rk_error'] ) ) : '';
 
 		$noticeSuccess = '';
+		$noticeWarning = '';
 		$noticeError   = '';
+		$reasonLines   = [];
 
 		switch ( $notice ) {
 			case 'settings':
@@ -172,14 +192,23 @@ final class ImageSeoPage {
 			case 'applied':
 				$noticeSuccess = $this->appliedMessage();
 				break;
+			case 'partial':
+				$noticeWarning = $this->partialMessage();
+				break;
+			case 'none_applied':
+				$noticeWarning = __( 'No changes were applied. Nothing was written.', 'rankkernel' );
+				break;
+		}
+
+		if ( '' !== $notice ) {
+			$reasonLines = $this->reasonLines();
 		}
 
 		$errorMessages = [
 			'save_failed'   => __( 'The settings could not be saved. Check the highlighted fields and try again.', 'rankkernel' ),
 			'preview_empty' => __( 'Choose at least one image to preview.', 'rankkernel' ),
 			'preview_large' => __( 'Select at most 50 images per bulk operation.', 'rankkernel' ),
-			'apply_expired' => __( 'The preview expired. Preview the selection again, then Apply.', 'rankkernel' ),
-			'apply_failed'  => __( 'The bulk update could not be completed. Please try again.', 'rankkernel' ),
+			'apply_failed'  => __( 'No image could be updated because the media library rejected the write. Check the file permissions and try again.', 'rankkernel' ),
 		];
 
 		if ( '' !== $error && isset( $errorMessages[ $error ] ) ) {
@@ -420,21 +449,39 @@ final class ImageSeoPage {
 		$unchanged = count( $result['unchanged'] );
 		$skipped   = count( $result['skipped'] );
 		$failed    = count( $result['failed'] );
+		$reasons   = $this->reasonCounts( $result['skipped'] );
 
-		if ( 0 === $applied && 0 === $unchanged && $skipped > 0 && 0 === $failed ) {
-			$this->redirect( '&rk_error=apply_expired' );
-
-			return;
-		}
-
-		if ( 0 === $applied && 0 === $unchanged && 0 === $failed ) {
-			$this->redirect( '&rk_error=apply_expired' );
-
-			return;
-		}
-
+		// A write that never persisted is an error, never a success: the
+		// only case reported as an error is a pure persistence failure.
 		if ( 0 === $applied && 0 === $unchanged && $failed > 0 ) {
-			$this->redirect( '&rk_error=apply_failed' );
+			$this->redirect( '&rk_error=apply_failed&rk_failed_reason=write' . $this->reasonsQuery( $reasons ) );
+
+			return;
+		}
+
+		if ( 0 === $applied ) {
+			// Nothing was written. Report exactly that with the real
+			// reasons instead of claiming the preview expired.
+			$this->redirect(
+				'&rk_notice=none_applied'
+				. '&rk_unchanged=' . $unchanged
+				. '&rk_skipped=' . $skipped
+				. '&rk_failed=' . $failed
+				. $this->reasonsQuery( $reasons )
+			);
+
+			return;
+		}
+
+		if ( $failed > 0 || $skipped > 0 ) {
+			$this->redirect(
+				'&rk_notice=partial'
+				. '&rk_applied=' . $applied
+				. '&rk_unchanged=' . $unchanged
+				. '&rk_skipped=' . $skipped
+				. '&rk_failed=' . $failed
+				. $this->reasonsQuery( $reasons )
+			);
 
 			return;
 		}
@@ -445,7 +492,120 @@ final class ImageSeoPage {
 			. '&rk_unchanged=' . $unchanged
 			. '&rk_skipped=' . $skipped
 			. '&rk_failed=' . $failed
+			. $this->reasonsQuery( $reasons )
 		);
+	}
+
+	/**
+	 * Count skip reasons from an apply result.
+	 *
+	 * Only the known reason codes are counted, so a manipulated payload
+	 * cannot inject arbitrary text into the notice.
+	 *
+	 * @param array<int, array<string, mixed>> $skipped Skipped items.
+	 * @return array<string, int> Reason code to count.
+	 */
+	private function reasonCounts( array $skipped ): array {
+		$known  = self::REASONS;
+		$counts = [];
+
+		foreach ( $skipped as $item ) {
+			$reason = isset( $item['reason'] ) && is_string( $item['reason'] ) ? $item['reason'] : '';
+
+			if ( ! in_array( $reason, $known, true ) ) {
+				continue;
+			}
+
+			$counts[ $reason ] = ( $counts[ $reason ] ?? 0 ) + 1;
+		}
+
+		return $counts;
+	}
+
+	/**
+	 * Build the reason query fragment for a redirect.
+	 *
+	 * @param array<string, int> $reasons Reason code to count.
+	 * @return string Query fragment, empty when there are no reasons.
+	 */
+	private function reasonsQuery( array $reasons ): string {
+		$parts = [];
+
+		foreach ( self::REASONS as $reason ) {
+			if ( isset( $reasons[ $reason ] ) && $reasons[ $reason ] > 0 ) {
+				$parts[] = $reason . ':' . (int) $reasons[ $reason ];
+			}
+		}
+
+		return [] === $parts ? '' : '&rk_reasons=' . rawurlencode( implode( ',', $parts ) );
+	}
+
+	/**
+	 * Read skip reasons back from the query string.
+	 *
+	 * Unknown keys and non-positive counts are dropped, so the notice
+	 * can only ever show a known, translatable reason.
+	 *
+	 * @return array<string, int> Reason code to count.
+	 */
+	private function readReasons(): array {
+		// Read only display flag, validated against the reason allowlist below.
+		// phpcs:ignore WordPress.Security.NonceVerification.Recommended -- read-only display flag; validated below.
+		$raw = isset( $_GET['rk_reasons'] ) && is_string( $_GET['rk_reasons'] ) ? sanitize_text_field( wp_unslash( $_GET['rk_reasons'] ) ) : '';
+
+		if ( '' === $raw ) {
+			return [];
+		}
+
+		$counts = [];
+
+		foreach ( explode( ',', $raw ) as $part ) {
+			$pair = explode( ':', $part, 2 );
+
+			if ( 2 !== count( $pair ) ) {
+				continue;
+			}
+
+			$reason = sanitize_key( $pair[0] );
+			$count  = (int) $pair[1];
+
+			if ( ! in_array( $reason, self::REASONS, true ) || $count <= 0 ) {
+				continue;
+			}
+
+			$counts[ $reason ] = $count;
+		}
+
+		return $counts;
+	}
+
+	/**
+	 * Human label for a skip reason code.
+	 *
+	 * @param string $reason Reason code.
+	 * @return string Label.
+	 */
+	private function reasonLabel( string $reason ): string {
+		switch ( $reason ) {
+			case 'changed':
+				return __( 'changed in the media library after the preview', 'rankkernel' );
+			case 'deleted':
+				return __( 'no longer exist', 'rankkernel' );
+			case 'ineligible':
+				return __( 'no longer an image attachment', 'rankkernel' );
+			case 'denied':
+				return __( 'not editable by your account', 'rankkernel' );
+			case 'empty':
+				return __( 'left without a proposed value', 'rankkernel' );
+			case 'not_previewed':
+				return __( 'not part of the reviewed selection', 'rankkernel' );
+			case 'preview_missing':
+				return __( 'have an expired or missing preview', 'rankkernel' );
+			case 'preview_invalid':
+				return __( 'have a preview that could not be read', 'rankkernel' );
+			default:
+				return __( 'skipped', 'rankkernel' );
+		}
 	}
 
 	/**
@@ -481,12 +641,13 @@ final class ImageSeoPage {
 			$source = isset( $entry['source'] ) && is_string( $entry['source'] ) ? $entry['source'] : '';
 
 			$items[] = [
-				'id'        => $id,
-				'filename'  => null !== $row ? (string) $row['filename'] : '',
-				'current'   => isset( $entry['current'] ) && is_string( $entry['current'] ) ? $entry['current'] : '',
-				'suggested' => isset( $entry['suggested'] ) && is_string( $entry['suggested'] ) ? $entry['suggested'] : '',
-				'source'    => $this->sourceLabel( $source ),
-				'editable'  => $this->canEditAttachment( $id ),
+				'id'         => $id,
+				'filename'   => null !== $row ? (string) $row['filename'] : '',
+				'current'    => isset( $entry['current'] ) && is_string( $entry['current'] ) ? $entry['current'] : '',
+				'alt_status' => null !== $row ? (string) $row['alt_status'] : 'missing',
+				'suggested'  => isset( $entry['suggested'] ) && is_string( $entry['suggested'] ) ? $entry['suggested'] : '',
+				'source'     => $this->sourceLabel( $source ),
+				'editable'   => $this->canEditAttachment( $id ),
 			];
 		}
 
@@ -588,24 +749,65 @@ final class ImageSeoPage {
 	}
 
 	/**
+	 * Build the partial-apply message from the query flags.
+	 *
+	 * @return string Message text.
+	 */
+	private function partialMessage(): string {
+		return sprintf(
+			/* translators: 1: applied count, 2: unchanged count, 3: skipped count, 4: failed count. */
+			__( 'Bulk update partly applied: %1$d updated, %2$d already correct, %3$d skipped, %4$d failed.', 'rankkernel' ),
+			$this->queryCount( 'rk_applied' ),
+			$this->queryCount( 'rk_unchanged' ),
+			$this->queryCount( 'rk_skipped' ),
+			$this->queryCount( 'rk_failed' )
+		);
+	}
+
+	/**
+	 * Build the per-reason lines for the current notice.
+	 *
+	 * @return array<int, array{count: int, label: string}> Reason lines.
+	 */
+	private function reasonLines(): array {
+		$lines = [];
+
+		foreach ( $this->readReasons() as $reason => $count ) {
+			$lines[] = [
+				'count' => $count,
+				'label' => $this->reasonLabel( $reason ),
+			];
+		}
+
+		return $lines;
+	}
+
+	/**
+	 * Read one non-negative count from the query string.
+	 *
+	 * @param string $key Query argument name.
+	 * @return int Count.
+	 */
+	private function queryCount( string $key ): int {
+		// Read only display flag, cast below.
+		// phpcs:ignore WordPress.Security.NonceVerification.Recommended -- read-only display flag; cast below.
+		return isset( $_GET[ $key ] ) && is_string( $_GET[ $key ] ) ? max( 0, (int) sanitize_text_field( wp_unslash( $_GET[ $key ] ) ) ) : 0;
+	}
+
+	/**
 	 * Build the bulk applied message from the query flags.
 	 *
 	 * @return string Message text.
 	 */
 	private function appliedMessage(): string {
-		// Read only display flags, cast below.
-		// phpcs:ignore WordPress.Security.NonceVerification.Recommended -- read-only display flags; cast below.
-		$applied = isset( $_GET['rk_applied'] ) && is_string( $_GET['rk_applied'] ) ? max( 0, (int) sanitize_text_field( wp_unslash( $_GET['rk_applied'] ) ) ) : 0;
-		// phpcs:ignore WordPress.Security.NonceVerification.Recommended -- read-only display flags; cast below.
-		$unchanged = isset( $_GET['rk_unchanged'] ) && is_string( $_GET['rk_unchanged'] ) ? max( 0, (int) sanitize_text_field( wp_unslash( $_GET['rk_unchanged'] ) ) ) : 0;
-		// phpcs:ignore WordPress.Security.NonceVerification.Recommended -- read-only display flags; cast below.
-		$skipped = isset( $_GET['rk_skipped'] ) && is_string( $_GET['rk_skipped'] ) ? max( 0, (int) sanitize_text_field( wp_unslash( $_GET['rk_skipped'] ) ) ) : 0;
-		// phpcs:ignore WordPress.Security.NonceVerification.Recommended -- read-only display flags; cast below.
-		$failed = isset( $_GET['rk_failed'] ) && is_string( $_GET['rk_failed'] ) ? max( 0, (int) sanitize_text_field( wp_unslash( $_GET['rk_failed'] ) ) ) : 0;
+		$applied   = $this->queryCount( 'rk_applied' );
+		$unchanged = $this->queryCount( 'rk_unchanged' );
+		$skipped   = $this->queryCount( 'rk_skipped' );
+		$failed    = $this->queryCount( 'rk_failed' );
 
 		return sprintf(
 			/* translators: 1: applied count, 2: unchanged count, 3: skipped count, 4: failed count. */
-			__( 'Bulk update finished: %1$d applied, %2$d unchanged, %3$d skipped, %4$d failed.', 'rankkernel' ),
+			__( 'Bulk update finished: %1$d updated, %2$d unchanged, %3$d skipped, %4$d failed.', 'rankkernel' ),
 			$applied,
 			$unchanged,
 			$skipped,

@@ -149,10 +149,9 @@ final class ImageBulkApplier {
 			];
 		}
 
-		$key = '';
+		$key = $this->previewKey( $userId );
 
-		if ( $userId > 0 && function_exists( 'set_transient' ) ) {
-			$key = self::TRANSIENT_PREFIX . $userId;
+		if ( '' !== $key && function_exists( 'set_transient' ) ) {
 			set_transient( $key, $payload, self::PREVIEW_TTL );
 		}
 
@@ -171,9 +170,16 @@ final class ImageBulkApplier {
 	 * suggestions, but only within the previewed id set; anything else
 	 * is ignored.
 	 *
+	 * The result separates every outcome so the screen can report the
+	 * real reason rather than collapsing distinct causes into one
+	 * message: applied, unchanged, failed, and skipped with a reason
+	 * of changed, deleted, ineligible, denied, empty, preview_missing
+	 * or preview_invalid. The preview state is reported separately
+	 * because it explains why nothing could be attempted at all.
+	 *
 	 * @param array<int, array<string, mixed>> $posted Posted items with edited alt text.
 	 * @param int                              $userId Acting user id, scopes the preview store.
-	 * @return array{applied: int[], unchanged: int[], skipped: array<int, array{id: int, reason: string}>, failed: int[]} Result.
+	 * @return array{applied: int[], unchanged: int[], skipped: array<int, array{id: int, reason: string}>, failed: int[], preview: string} Result.
 	 */
 	public function apply( array $posted, int $userId ): array {
 		$result = [
@@ -181,24 +187,31 @@ final class ImageBulkApplier {
 			'unchanged' => [],
 			'skipped'   => [],
 			'failed'    => [],
+			'preview'   => 'missing',
 		];
 
 		$preview = $this->readPreview( $userId );
 
 		if ( null === $preview ) {
+			$state = $this->previewState( $userId );
+
+			$result['preview'] = $state;
+
 			foreach ( $posted as $item ) {
-				$id = isset( $item['id'] ) ? (int) $item['id'] : 0;
+				$id = is_array( $item ) && isset( $item['id'] ) ? (int) $item['id'] : 0;
 
 				if ( $id > 0 ) {
 					$result['skipped'][] = [
 						'id'     => $id,
-						'reason' => 'expired',
+						'reason' => 'invalid' === $state ? 'preview_invalid' : 'preview_missing',
 					];
 				}
 			}
 
 			return $result;
 		}
+
+		$result['preview'] = 'ok';
 
 		foreach ( $posted as $item ) {
 			if ( ! is_array( $item ) || ! isset( $item['id'] ) ) {
@@ -207,7 +220,17 @@ final class ImageBulkApplier {
 
 			$id = (int) $item['id'];
 
-			if ( $id <= 0 || ! isset( $preview[ $id ] ) ) {
+			if ( $id <= 0 ) {
+				continue;
+			}
+
+			if ( ! isset( $preview[ $id ] ) ) {
+				// A forged or extended id is never written. It is reported
+				// so a manipulated request cannot look like a clean no-op.
+				$result['skipped'][] = [
+					'id'     => $id,
+					'reason' => 'not_previewed',
+				];
 				continue;
 			}
 
@@ -226,7 +249,7 @@ final class ImageBulkApplier {
 			if ( null === $row ) {
 				$result['skipped'][] = [
 					'id'     => $id,
-					'reason' => 'deleted',
+					'reason' => $this->attachmentExists( $id ) ? 'ineligible' : 'deleted',
 				];
 				continue;
 			}
@@ -362,21 +385,13 @@ final class ImageBulkApplier {
 	}
 
 	/**
-	 * Strip the extension from a file path or URL basename.
+	 * Strip a file name or path down to its stem.
 	 *
 	 * @param string $filename File name or path.
-	 * @return string Basename without extension.
+	 * @return string Stem, possibly empty.
 	 */
 	private function basenameNoExt( string $filename ): string {
-		$slash = max( (int) strrpos( $filename, '/' ), (int) strrpos( $filename, '\\' ) );
-		$base  = $slash > 0 ? substr( $filename, $slash + 1 ) : $filename;
-		$dot   = strrpos( $base, '.' );
-
-		if ( false !== $dot && $dot > 0 ) {
-			$base = substr( $base, 0, $dot );
-		}
-
-		return $base;
+		return ImageTokens::fileStem( $filename );
 	}
 
 	/**
@@ -446,6 +461,53 @@ final class ImageBulkApplier {
 	}
 
 	/**
+	 * Whether a post id still exists for any post type.
+	 *
+	 * Distinguishes a deleted attachment from one that exists but is
+	 * no longer an eligible image, so the report names the real cause.
+	 *
+	 * @param int $attachmentId Candidate id.
+	 * @return bool The result.
+	 */
+	private function attachmentExists( int $attachmentId ): bool {
+		if ( $attachmentId <= 0 || ! function_exists( 'get_post' ) ) {
+			return false;
+		}
+
+		return is_object( get_post( $attachmentId ) );
+	}
+
+	/**
+	 * Describe the stored preview without reading its items.
+	 *
+	 * A per-user transient key means another user's preview is simply
+	 * absent here; ownership is enforced by construction rather than
+	 * by a field that could be forged.
+	 *
+	 * @param int $userId User id.
+	 * @return string One of ok, missing or invalid.
+	 */
+	private function previewState( int $userId ): string {
+		$key = $this->previewKey( $userId );
+
+		if ( '' === $key || ! function_exists( 'get_transient' ) ) {
+			return 'missing';
+		}
+
+		$preview = get_transient( $key );
+
+		if ( false === $preview || null === $preview ) {
+			return 'missing';
+		}
+
+		if ( ! is_array( $preview ) || ! isset( $preview['items'] ) || ! is_array( $preview['items'] ) ) {
+			return 'invalid';
+		}
+
+		return [] === $preview['items'] ? 'invalid' : 'ok';
+	}
+
+	/**
 	 * Read and validate the stored preview for a user.
 	 *
 	 * @param int $userId User id.
@@ -478,7 +540,9 @@ final class ImageBulkApplier {
 			];
 		}
 
-		return $items;
+		// An empty preview cannot authorize any write, so it is treated
+		// as unreadable rather than as an empty allowed set.
+		return [] === $items ? null : $items;
 	}
 
 	/**

@@ -88,7 +88,16 @@ final class ImageInventoryTest extends TestCase {
 					$ids = $filtered;
 				}
 
-				return array_slice( $ids, $offset, $limit );
+				$page = array_slice( $ids, $offset, $limit );
+				$out  = [];
+
+				foreach ( $page as $id ) {
+					$post     = new \WP_Post();
+					$post->ID = (int) $id;
+					$out[]    = $post;
+				}
+
+				return $out;
 			}
 		);
 

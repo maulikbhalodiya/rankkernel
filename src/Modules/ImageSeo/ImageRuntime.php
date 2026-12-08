@@ -23,6 +23,62 @@ defined( 'ABSPATH' ) || exit;
  */
 final class ImageRuntime {
 	/**
+	 * Void elements never emit a closing tag.
+	 *
+	 * Tracking them would unbalance the ancestor stack, so they are
+	 * never pushed. The set is fixed by the HTML living standard.
+	 *
+	 * @var string[]
+	 */
+	private const VOID_ELEMENTS = [
+		'area',
+		'base',
+		'br',
+		'col',
+		'embed',
+		'hr',
+		'img',
+		'input',
+		'link',
+		'meta',
+		'param',
+		'source',
+		'track',
+		'wbr',
+	];
+
+	/**
+	 * Ancestor containers whose images are skipped entirely.
+	 *
+	 * An image inside one of these is invisible to assistive
+	 * technology or explicitly presentational, so writing an attribute
+	 * there adds markup without adding meaning.
+	 *
+	 * @var string[]
+	 */
+	private const HIDDEN_CONTAINERS = [ 'template', 'dialog' ];
+
+	/**
+	 * Interactive containers that already own an accessible name.
+	 *
+	 * Images inside these still receive alt text, because a control
+	 * that contains only an image needs that alt text as its name.
+	 * Title text is suppressed there: a tooltip on a control is noise.
+	 *
+	 * @var string[]
+	 */
+	private const INTERACTIVE_CONTAINERS = [ 'a', 'button', 'label', 'summary' ];
+
+	/**
+	 * Maximum tracked ancestor depth before processing is abandoned.
+	 *
+	 * Deeply nested or badly malformed markup must never cost more
+	 * than a bounded scan. On overflow the chunk is returned
+	 * byte-identical rather than guessing.
+	 */
+	private const MAX_DEPTH = 200;
+
+	/**
 	 * Settings store.
 	 *
 	 * @var ImageSeoSettings
@@ -86,6 +142,10 @@ final class ImageRuntime {
 	/**
 	 * Apply missing-attribute fills to one HTML chunk.
 	 *
+	 * One linear pass visits every tag so ancestor context is known
+	 * before an img is judged. Context tracking is bounded: an
+	 * over-deep or badly unbalanced chunk is returned unchanged.
+	 *
 	 * @param string $content HTML chunk.
 	 * @return string Possibly modified HTML, byte-identical when nothing applies.
 	 */
@@ -107,11 +167,42 @@ final class ImageRuntime {
 
 		$processor = new \WP_HTML_Tag_Processor( $content );
 		$changed   = false;
+		$stack     = [];
 
-		while ( $processor->next_tag( [ 'tag_name' => 'img' ] ) ) {
-			if ( $this->fillTag( $processor, $altOn, $titleOn ) ) {
-				$changed = true;
+		while ( $processor->next_tag( [ 'tag_closers' => 'visit' ] ) ) {
+			$tag = strtolower( (string) $processor->get_tag() );
+
+			if ( '' === $tag ) {
+				continue;
 			}
+
+			if ( $processor->is_tag_closer() ) {
+				$this->closeAncestor( $stack, $tag );
+				continue;
+			}
+
+			if ( 'img' === $tag ) {
+				if ( ! $this->isInsideHiddenContext( $stack ) && $this->fillTag( $processor, $altOn, $titleOn, $this->isInsideInteractiveContext( $stack ) ) ) {
+					$changed = true;
+				}
+
+				continue;
+			}
+
+			if ( in_array( $tag, self::VOID_ELEMENTS, true ) ) {
+				continue;
+			}
+
+			if ( count( $stack ) >= self::MAX_DEPTH ) {
+				// Too deep to track reliably. Leave the chunk alone.
+				return $content;
+			}
+
+			$stack[] = [
+				'tag'         => $tag,
+				'hidden'      => $this->isHiddenContainer( $processor, $tag ),
+				'interactive' => in_array( $tag, self::INTERACTIVE_CONTAINERS, true ),
+			];
 		}
 
 		if ( ! $changed ) {
@@ -122,14 +213,106 @@ final class ImageRuntime {
 	}
 
 	/**
+	 * Remove the nearest open ancestor matching a closing tag.
+	 *
+	 * Nearest-match removal keeps the stack sane when markup nests the
+	 * same tag inside itself, and tolerates stray closing tags.
+	 *
+	 * @param array<int, array{tag: string, hidden: bool, interactive: bool}> $stack Ancestor stack, by reference.
+	 * @param string                                                          $tag   Closing tag name.
+	 */
+	private function closeAncestor( array &$stack, string $tag ): void {
+		for ( $index = count( $stack ) - 1; $index >= 0; $index-- ) {
+			if ( $stack[ $index ]['tag'] === $tag ) {
+				array_splice( $stack, $index, 1 );
+
+				return;
+			}
+		}
+	}
+
+	/**
+	 * Whether any open ancestor hides its subtree from assistive tech.
+	 *
+	 * @param array<int, array{tag: string, hidden: bool, interactive: bool}> $stack Ancestor stack.
+	 * @return bool The result.
+	 */
+	private function isInsideHiddenContext( array $stack ): bool {
+		foreach ( $stack as $ancestor ) {
+			if ( $ancestor['hidden'] ) {
+				return true;
+			}
+		}
+
+		return false;
+	}
+
+	/**
+	 * Whether any open ancestor is an interactive control.
+	 *
+	 * @param array<int, array{tag: string, hidden: bool, interactive: bool}> $stack Ancestor stack.
+	 * @return bool The result.
+	 */
+	private function isInsideInteractiveContext( array $stack ): bool {
+		foreach ( $stack as $ancestor ) {
+			if ( $ancestor['interactive'] ) {
+				return true;
+			}
+		}
+
+		return false;
+	}
+
+	/**
+	 * Whether an opening tag starts a hidden or presentational subtree.
+	 *
+	 * Only attributes visible on the tag itself are considered. CSS
+	 * rules from a theme cannot be read here, so a visually hidden
+	 * element styled by stylesheet is still processed; that is a
+	 * documented limitation, not a guess.
+	 *
+	 * @param \WP_HTML_Tag_Processor $tags Opened tag.
+	 * @param string                 $tag  Lowercase tag name.
+	 * @return bool True when descendants must be skipped.
+	 */
+	private function isHiddenContainer( \WP_HTML_Tag_Processor $tags, string $tag ): bool {
+		if ( in_array( $tag, self::HIDDEN_CONTAINERS, true ) ) {
+			return true;
+		}
+
+		if ( null !== $tags->get_attribute( 'hidden' ) ) {
+			return true;
+		}
+
+		$ariaHidden = $tags->get_attribute( 'aria-hidden' );
+
+		if ( is_string( $ariaHidden ) && 'true' === strtolower( trim( $ariaHidden ) ) ) {
+			return true;
+		}
+
+		$role = $tags->get_attribute( 'role' );
+
+		if ( is_string( $role ) ) {
+			$role = strtolower( trim( $role ) );
+
+			if ( 'presentation' === $role || 'none' === $role ) {
+				return true;
+			}
+		}
+
+		return false;
+	}
+
+	/**
 	 * Fill missing attributes on the matched img tag.
 	 *
-	 * @param \WP_HTML_Tag_Processor $tags    Matched img tag.
-	 * @param bool                   $altOn   Whether alt automation is on.
-	 * @param bool                   $titleOn Whether title automation is on.
+	 * @param \WP_HTML_Tag_Processor $tags           Matched img tag.
+	 * @param bool                   $altOn          Whether alt automation is on.
+	 * @param bool                   $titleOn        Whether title automation is on.
+	 * @param bool                   $interactive    Whether an interactive ancestor wraps the image.
 	 * @return bool True when the tag was modified.
 	 */
-	private function fillTag( \WP_HTML_Tag_Processor $tags, bool $altOn, bool $titleOn ): bool {
+	private function fillTag( \WP_HTML_Tag_Processor $tags, bool $altOn, bool $titleOn, bool $interactive = false ): bool {
 		if ( $this->isExcludedTag( $tags ) ) {
 			return false;
 		}
@@ -158,7 +341,7 @@ final class ImageRuntime {
 			}
 		}
 
-		if ( $titleOn && null === $tags->get_attribute( 'title' ) ) {
+		if ( $titleOn && ! $interactive && null === $tags->get_attribute( 'title' ) ) {
 			$text = $this->buildText( 'title_template', $src, $classId );
 
 			if ( '' !== $text ) {
@@ -228,6 +411,13 @@ final class ImageRuntime {
 			}
 		}
 
+		// An image that already carries its own accessible name needs no
+		// generated alt: that name wins over alt in the accessibility tree,
+		// so an added attribute would be dead markup.
+		if ( null !== $tags->get_attribute( 'aria-label' ) || null !== $tags->get_attribute( 'aria-labelledby' ) ) {
+			return true;
+		}
+
 		$class = $tags->get_attribute( 'class' );
 
 		if ( is_string( $class ) && 1 === preg_match( '/(^|\s)avatar(\s|$)/i', $class ) ) {
@@ -257,7 +447,7 @@ final class ImageRuntime {
 	 * @return string Replacement text or empty string when nothing suitable exists.
 	 */
 	private function buildText( string $templateKey, string $src, int $classId = 0 ): string {
-		$attachmentId = $classId > 0 && $this->isAttachment( $classId ) ? $classId : $this->resolveAttachmentId( $src );
+		$attachmentId = $classId > 0 ? $this->resolveClassId( $classId, $src ) : $this->resolveAttachmentId( $src );
 
 		if ( $attachmentId > 0 ) {
 			$stored = $this->storedAlt( $attachmentId );
@@ -300,11 +490,74 @@ final class ImageRuntime {
 	}
 
 	/**
+	 * Resolve an attachment id from a wp-image class marker.
+	 *
+	 * The class is authored markup, so it is trusted only when the
+	 * attachment's stored file name matches the image source. A class
+	 * pointing at some other attachment therefore cannot borrow that
+	 * attachment's metadata; the source URL is resolved instead.
+	 *
+	 * @param int    $classId Attachment id claimed by the class.
+	 * @param string $src     Image src URL.
+	 * @return int Attachment id or 0.
+	 */
+	private function resolveClassId( int $classId, string $src ): int {
+		if ( $this->classIdMatchesSource( $classId, $src ) ) {
+			return $classId;
+		}
+
+		return $this->resolveAttachmentId( $src );
+	}
+
+	/**
+	 * Whether a claimed attachment id really owns this image source.
+	 *
+	 * Compares the stored file name with the source basename, ignoring
+	 * the WordPress generated `-WIDTHxHEIGHT` variant suffix.
+	 *
+	 * @param int    $attachmentId Claimed attachment id.
+	 * @param string $src          Image src URL.
+	 * @return bool The result.
+	 */
+	private function classIdMatchesSource( int $attachmentId, string $src ): bool {
+		if ( ! $this->isAttachment( $attachmentId ) || ! function_exists( 'get_post_meta' ) ) {
+			return false;
+		}
+
+		$file = get_post_meta( $attachmentId, '_wp_attached_file', true );
+
+		if ( ! is_string( $file ) || '' === $file ) {
+			return false;
+		}
+
+		$storedStem = pathinfo( strtolower( basename( $file ) ), PATHINFO_FILENAME );
+
+		if ( '' === $storedStem ) {
+			return false;
+		}
+
+		$srcPath = (string) strtok( $src, '?#' );
+		$srcStem = pathinfo( strtolower( basename( $srcPath ) ), PATHINFO_FILENAME );
+
+		if ( '' === $srcStem ) {
+			return false;
+		}
+
+		if ( $srcStem === $storedStem ) {
+			return true;
+		}
+
+		return 1 === preg_match( '/-\d+x\d+$/', $srcStem ) && (string) preg_replace( '/-\d+x\d+$/', '', $srcStem ) === $storedStem;
+	}
+
+	/**
 	 * Resolve an attachment id for an image URL.
 	 *
 	 * Prefers the wp-image-{id} class, which requires no query. Falls
 	 * back to one bounded lookup per unknown URL, memoized per request
-	 * including misses. External URLs never resolve.
+	 * including misses. A source on another host can never resolve to a
+	 * local attachment, so it skips the lookup entirely. No network
+	 * request is ever made.
 	 *
 	 * @param string $src Image src URL.
 	 * @return int Attachment id or 0.
@@ -316,7 +569,7 @@ final class ImageRuntime {
 
 		$id = 0;
 
-		if ( function_exists( 'attachment_url_to_postid' ) ) {
+		if ( $this->isLocalSource( $src ) && function_exists( 'attachment_url_to_postid' ) ) {
 			$found = attachment_url_to_postid( $src );
 
 			if ( is_int( $found ) && $found > 0 ) {
@@ -327,6 +580,56 @@ final class ImageRuntime {
 		$this->urlToId[ $src ] = $id;
 
 		return $id;
+	}
+
+	/**
+	 * Whether an image source can belong to this site.
+	 *
+	 * A source on another host is never a local attachment, so the
+	 * lookup would always fail. Relative sources stay eligible.
+	 *
+	 * @param string $src Image src URL.
+	 * @return bool The result.
+	 */
+	private function isLocalSource( string $src ): bool {
+		if ( ! function_exists( 'wp_parse_url' ) ) {
+			return true;
+		}
+
+		$host = wp_parse_url( $src, PHP_URL_HOST );
+
+		if ( ! is_string( $host ) || '' === $host ) {
+			return true;
+		}
+
+		$host    = strtolower( $host );
+		$allowed = [];
+
+		foreach ( [ 'home_url', 'site_url' ] as $function ) {
+			if ( ! function_exists( $function ) ) {
+				continue;
+			}
+
+			$candidate = wp_parse_url( (string) $function(), PHP_URL_HOST );
+
+			if ( is_string( $candidate ) && '' !== $candidate ) {
+				$allowed[] = strtolower( $candidate );
+			}
+		}
+
+		if ( function_exists( 'wp_get_upload_dir' ) ) {
+			$uploads = wp_get_upload_dir();
+
+			if ( is_array( $uploads ) && isset( $uploads['baseurl'] ) && is_string( $uploads['baseurl'] ) ) {
+				$candidate = wp_parse_url( $uploads['baseurl'], PHP_URL_HOST );
+
+				if ( is_string( $candidate ) && '' !== $candidate ) {
+					$allowed[] = strtolower( $candidate );
+				}
+			}
+		}
+
+		return [] === $allowed || in_array( $host, $allowed, true );
 	}
 
 	/**
@@ -366,21 +669,12 @@ final class ImageRuntime {
 	}
 
 	/**
-	 * Strip the extension from a URL basename.
+	 * Strip the URL basename down to its stem.
 	 *
 	 * @param string $src Image URL.
-	 * @return string Basename without extension.
+	 * @return string Stem, possibly empty.
 	 */
 	private function basenameNoExt( string $src ): string {
-		$path  = (string) strtok( $src, '?#' );
-		$slash = strrpos( $path, '/' );
-		$base  = false === $slash ? $path : substr( $path, $slash + 1 );
-		$dot   = strrpos( $base, '.' );
-
-		if ( false !== $dot && $dot > 0 ) {
-			$base = substr( $base, 0, $dot );
-		}
-
-		return $base;
+		return ImageTokens::fileStem( $src );
 	}
 }

@@ -184,4 +184,36 @@ final class ImageTokensTest extends TestCase {
 
 		$this->assertSame( 200, strlen( $result ) );
 	}
+
+	/**
+	 * Test the shared stem helper handles the real source shapes.
+	 *
+	 * @dataProvider provide_file_stem_cases
+	 * @param string $path     Path or URL.
+	 * @param string $expected Expected stem.
+	 */
+	public function test_file_stem_cases( string $path, string $expected ): void {
+		$this->assertSame( $expected, ImageTokens::fileStem( $path ) );
+	}
+
+	/**
+	 * Stem fixtures covering URLs, media paths and edge shapes.
+	 *
+	 * @return array<string, array{0: string, 1: string}>
+	 */
+	public static function provide_file_stem_cases(): array {
+		return [
+			'plain name'        => [ 'photo.jpg', 'photo' ],
+			'media path'        => [ '2026/12/photo.jpg', 'photo' ],
+			'url'               => [ 'https://example.com/uploads/2026/12/photo.jpg', 'photo' ],
+			'url with query'    => [ 'https://example.com/uploads/photo.jpg?v=2', 'photo' ],
+			'url with fragment' => [ 'https://example.com/uploads/photo.jpg#top', 'photo' ],
+			'windows path'      => [ 'C:\\images\\photo.jpg', 'photo' ],
+			'no extension'      => [ 'sunrise', 'sunrise' ],
+			'extension only'    => [ '.jpg', '' ],
+			'double extension'  => [ 'archive.tar.gz', 'archive.tar' ],
+			'sized variant'     => [ 'photo-300x200.jpg', 'photo-300x200' ],
+			'percent encoded'   => [ 'caf%C3%A9.jpg', 'caf%C3%A9' ],
+		];
+	}
 }

@@ -56,6 +56,13 @@ final class ImageBulkApplierTest extends TestCase {
 	private array $editable = [];
 
 	/**
+	 * When true, update_post_meta reports success but persists nothing.
+	 *
+	 * @var bool
+	 */
+	private bool $rejectWrites = false;
+
+	/**
 	 * Set up the test fixture.
 	 */
 	protected function setUp(): void {
@@ -94,7 +101,9 @@ final class ImageBulkApplierTest extends TestCase {
 
 		Functions\when( 'update_post_meta' )->alias(
 			function ( int $id, string $key, mixed $value ): bool {
-				$this->meta[ $id ][ $key ] = $value;
+				if ( ! $this->rejectWrites ) {
+					$this->meta[ $id ][ $key ] = $value;
+				}
 
 				return true;
 			}
@@ -309,12 +318,92 @@ final class ImageBulkApplierTest extends TestCase {
 
 		$this->assertSame( [ 10 ], $result['applied'] );
 		$this->assertArrayNotHasKey( '_wp_attachment_image_alt', $this->meta[11] );
+		$this->assertSame( 'not_previewed', $result['skipped'][0]['reason'] );
 	}
 
 	/**
-	 * Test apply without a preview reports every item as expired.
+	 * Test a preview stored for another user cannot be applied.
+	 *
+	 * The preview key is suffixed with the user id, so ownership is
+	 * enforced by construction rather than by a forgeable field.
 	 */
-	public function test_apply_without_preview_reports_expired(): void {
+	public function test_apply_cannot_use_another_users_preview(): void {
+		$this->addAttachment( 22, null );
+
+		$preview = $this->applier()->preview( [ 22 ], 7 );
+
+		$this->assertNotSame( '', $preview['key'] );
+
+		$result = $this->applier()->apply(
+			[
+				[
+					'id'  => 22,
+					'alt' => 'Stolen preview',
+				],
+			],
+			1
+		);
+
+		$this->assertSame( [], $result['applied'] );
+		$this->assertSame( 'missing', $result['preview'] );
+		$this->assertArrayNotHasKey( '_wp_attachment_image_alt', $this->meta[22] );
+	}
+
+	/**
+	 * Test a rejected write is reported as failed, never as applied.
+	 */
+	public function test_rejected_write_is_reported_as_failed(): void {
+		$this->addAttachment( 23, null );
+
+		$applier = $this->applier();
+		$applier->preview( [ 23 ], $this->userId );
+
+		$this->rejectWrites = true;
+
+		$result = $applier->apply(
+			[
+				[
+					'id'  => 23,
+					'alt' => 'Will not persist',
+				],
+			],
+			$this->userId
+		);
+
+		$this->assertSame( [], $result['applied'] );
+		$this->assertSame( [ 23 ], $result['failed'] );
+		$this->assertArrayNotHasKey( '_wp_attachment_image_alt', $this->meta[23] );
+	}
+
+	/**
+	 * Test an attachment that is no longer an image is reported as ineligible.
+	 */
+	public function test_removed_image_eligibility_is_reported(): void {
+		$this->addAttachment( 24, null );
+
+		$applier = $this->applier();
+		$applier->preview( [ 24 ], $this->userId );
+
+		$this->posts[24]['post_mime_type'] = 'application/pdf';
+
+		$result = $applier->apply(
+			[
+				[
+					'id'  => 24,
+					'alt' => 'No longer an image',
+				],
+			],
+			$this->userId
+		);
+
+		$this->assertSame( [], $result['applied'] );
+		$this->assertSame( 'ineligible', $result['skipped'][0]['reason'] );
+	}
+
+	/**
+	 * Test apply without a preview reports the preview state precisely.
+	 */
+	public function test_apply_without_preview_reports_missing_preview(): void {
 		$result = $this->applier()->apply(
 			[
 				[
@@ -326,7 +415,8 @@ final class ImageBulkApplierTest extends TestCase {
 		);
 
 		$this->assertSame( [], $result['applied'] );
-		$this->assertSame( 'expired', $result['skipped'][0]['reason'] );
+		$this->assertSame( 'missing', $result['preview'] );
+		$this->assertSame( 'preview_missing', $result['skipped'][0]['reason'] );
 	}
 
 	/**

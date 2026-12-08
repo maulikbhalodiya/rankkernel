@@ -64,13 +64,17 @@ final class ImageInventory {
 			return $counts;
 		}
 
-		// Direct query: a single GROUP BY over the two tables. No user
-		// input reaches the SQL; placeholders would add nothing here.
+		// Direct query: one aggregate over the two tables. The inner query
+		// classifies each attachment once, so a duplicated meta row from an
+		// import cannot inflate the totals; any non-empty value wins.
+		// No user input reaches the SQL; placeholders would add nothing here.
 		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- single aggregate for the inventory header; rows themselves use cached APIs.
 		$rows = $this->db->get_results(
-			'SELECT CASE WHEN pm.meta_value IS NULL THEN \'missing\' WHEN pm.meta_value = \'\' THEN \'empty\' ELSE \'present\' END AS st, COUNT(*) AS c'
+			'SELECT per_post.st AS st, COUNT(*) AS c FROM ('
+			. "SELECT CASE WHEN MAX(pm.meta_value) IS NULL THEN 'missing' WHEN MAX(pm.meta_value) = '' THEN 'empty' ELSE 'present' END AS st"
 			. " FROM {$this->db->posts} AS p LEFT JOIN {$this->db->postmeta} AS pm ON ( pm.post_id = p.ID AND pm.meta_key = '_wp_attachment_image_alt' )"
-			. " WHERE p.post_type = 'attachment' AND p.post_mime_type LIKE 'image/%' AND p.post_status <> 'trash' GROUP BY st",
+			. " WHERE p.post_type = 'attachment' AND p.post_mime_type LIKE 'image/%' AND p.post_status <> 'trash' GROUP BY p.ID"
+			. ') AS per_post GROUP BY per_post.st',
 			ARRAY_A
 		);
 
@@ -109,15 +113,18 @@ final class ImageInventory {
 		}
 
 		$args = [
-			'post_type'      => 'attachment',
-			'post_mime_type' => 'image',
-			'post_status'    => [ 'inherit', 'private' ],
-			'posts_per_page' => $limit,
-			'offset'         => $offset,
-			'orderby'        => 'ID',
-			'order'          => 'ASC',
-			'fields'         => 'ids',
-			'no_found_rows'  => true,
+			'post_type'              => 'attachment',
+			'post_mime_type'         => 'image',
+			'post_status'            => [ 'inherit', 'private' ],
+			'posts_per_page'         => $limit,
+			'offset'                 => $offset,
+			'orderby'                => 'ID',
+			'order'                  => 'ASC',
+			'no_found_rows'          => true,
+			// Returning posts rather than bare ids makes WP_Query prime the
+			// post and meta caches, so the per-row reads below cost no
+			// further queries. Terms are irrelevant for attachments.
+			'update_post_term_cache' => false,
 		];
 
 		if ( '' !== $search ) {
@@ -128,10 +135,16 @@ final class ImageInventory {
 			$args['meta_query'] = [ $this->statusClause( $status ) ]; // phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_query -- paged admin inventory query, bounded by page size.
 		}
 
-		$ids = get_posts( $args );
+		$posts = get_posts( $args );
 
-		if ( ! is_array( $ids ) ) {
+		if ( ! is_array( $posts ) ) {
 			return [];
+		}
+
+		$ids = [];
+
+		foreach ( $posts as $post ) {
+			$ids[] = (int) $post->ID;
 		}
 
 		$rows = [];
