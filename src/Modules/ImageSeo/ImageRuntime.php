@@ -304,7 +304,11 @@ final class ImageRuntime {
 	}
 
 	/**
-	 * Whether an opening tag starts a hidden or presentational subtree.
+	 * Whether an opening tag starts an excluded subtree.
+	 *
+	 * Excluded means hidden from assistive technology, presentational,
+	 * or a functional control: generated wording inside any of these
+	 * would describe the wrong thing or describe nothing useful.
 	 *
 	 * Only attributes visible on the tag itself are considered. CSS
 	 * rules from a theme cannot be read here, so a visually hidden
@@ -335,8 +339,8 @@ final class ImageRuntime {
 		if ( is_string( $role ) ) {
 			$role = strtolower( trim( $role ) );
 
-			// A presentational image is decorative; an image that declares a
-			// control role is functional. Neither gets generated wording.
+			// A presentational container is decorative; a control container
+			// is functional. Descendants of either get no generated wording.
 			if ( in_array( $role, [ 'presentation', 'none', 'button', 'link' ], true ) ) {
 				return true;
 			}
@@ -348,9 +352,9 @@ final class ImageRuntime {
 	/**
 	 * Fill missing attributes on the matched img tag.
 	 *
-	 * @param \WP_HTML_Tag_Processor $tags           Matched img tag.
-	 * @param bool                   $altOn          Whether alt automation is on.
-	 * @param bool                   $titleOn        Whether title automation is on.
+	 * @param \WP_HTML_Tag_Processor $tags      Matched img tag.
+	 * @param bool                   $altOn     Whether alt automation is on.
+	 * @param bool                   $titleOn   Whether title automation is on.
 	 * @param string                 $postTitle Queried post title for %%post_title%%.
 	 * @return bool True when the tag was modified.
 	 */
