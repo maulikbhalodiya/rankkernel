@@ -68,6 +68,13 @@ final class AdminMenu {
 	private ?NotFoundPage $monitorPage = null;
 
 	/**
+	 * Image SEO page instance.
+	 *
+	 * @var ImageSeoPage|null
+	 */
+	private ?ImageSeoPage $imageSeoPage = null;
+
+	/**
 	 * Dashboard page instance.
 	 *
 	 * @var DashboardPage|null
@@ -267,6 +274,18 @@ final class AdminMenu {
 	 */
 	public function getImporterPage(): ImporterPage {
 		return $this->importerPage ??= new ImporterPage( [ new YoastReader(), new RankMathReader(), new AioseoReader() ] );
+	}
+
+	/**
+	 * Get the Image SEO page (lazy instantiated).
+	 *
+	 * Performance optimization: defers page controller construction until
+	 * the page is explicitly accessed or rendered.
+	 *
+	 * @return ImageSeoPage The result.
+	 */
+	public function getImageSeoPage(): ImageSeoPage {
+		return $this->imageSeoPage ??= new ImageSeoPage( null, null, null, $this->enableMap );
 	}
 
 	/**
@@ -824,5 +843,65 @@ final class AdminMenu {
 		}
 
 		$this->getImporterPage()->enqueueAssets( $hookSuffix );
+	}
+
+	/**
+	 * Register the RankKernel Image SEO submenu page.
+	 *
+	 * Hooked separately from the top level menu so callers control
+	 * ordering. Uses the same load hook save pattern as the other
+	 * pages, so the redirect stays header safe.
+	 */
+	public function addImageSeoPage(): void {
+		if ( ! $this->enableMap->isEnabled( 'image-seo' ) ) {
+			return;
+		}
+
+		$hook = add_submenu_page(
+			'rankkernel',
+			esc_html__( 'Image SEO', 'rankkernel' ),
+			esc_html__( 'Image SEO', 'rankkernel' ),
+			'manage_options',
+			ImageSeoPage::SLUG,
+			[ $this, 'renderImageSeo' ]
+		);
+
+		add_action( 'load-' . $hook, [ $this, 'handleImageSeoSave' ] );
+		add_action( 'admin_enqueue_scripts', [ $this, 'enqueueImageSeoAssets' ] );
+	}
+
+	/**
+	 * Render image SEO page callback.
+	 */
+	public function renderImageSeo(): void {
+		if ( $this->blockWhenDisabled( 'image-seo' ) ) {
+			return;
+		}
+
+		$this->getImageSeoPage()->render();
+	}
+
+	/**
+	 * Handle image SEO save callback.
+	 */
+	public function handleImageSeoSave(): void {
+		if ( $this->blockWhenDisabled( 'image-seo' ) ) {
+			return;
+		}
+
+		$this->getImageSeoPage()->maybeHandleSave();
+	}
+
+	/**
+	 * Enqueue image SEO assets callback.
+	 *
+	 * @param string $hookSuffix Current admin page hook suffix.
+	 */
+	public function enqueueImageSeoAssets( string $hookSuffix = '' ): void {
+		if ( ImageSeoPage::HOOK_SUFFIX !== $hookSuffix ) {
+			return;
+		}
+
+		$this->getImageSeoPage()->enqueueAssets( $hookSuffix );
 	}
 }

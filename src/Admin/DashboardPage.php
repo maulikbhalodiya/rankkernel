@@ -47,7 +47,7 @@ final class DashboardPage {
 		'404'              => 'Log 404 errors with sane pruning and one click redirect creation.',
 		'instant-indexing' => 'Notify participating search engines when a URL changes, using the IndexNow protocol.',
 		'robots'           => 'A virtual robots.txt with per crawler AI controls, plus a curated llms.txt.',
-		'image-seo'        => 'Automatic image alt and title patterns. Planned.',
+		'image-seo'        => 'Automatic image alt text and media library inventory.',
 		'gutenberg'        => 'An editor sidebar with analysis and previews. Planned.',
 		'ai'               => 'Bring your own key AI tools. Planned.',
 		'headless'         => 'A read only REST payload for headless builds. Planned.',
@@ -65,6 +65,7 @@ final class DashboardPage {
 		'404'              => 'rankkernel-404',
 		'instant-indexing' => 'rankkernel-instant-indexing',
 		'robots'           => 'rankkernel-general',
+		'image-seo'        => 'rankkernel-image-seo',
 	];
 
 	/**

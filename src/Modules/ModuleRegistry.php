@@ -32,7 +32,7 @@ final class ModuleRegistry {
 		'404'              => '404 Monitor',
 		'instant-indexing' => 'Instant Indexing (IndexNow)',
 		'robots'           => 'Robots.txt & .htaccess',
-		'image-seo'        => 'Automatic image alt and title patterns. Planned.',
+		'image-seo'        => 'Automatic image alt text and media library inventory.',
 		'gutenberg'        => 'An editor sidebar with analysis and previews. Planned.',
 		'ai'               => 'Bring your own key AI tools. Planned.',
 		'headless'         => 'A read only REST payload for headless builds. Planned.',
@@ -44,7 +44,7 @@ final class ModuleRegistry {
 	 *
 	 * @var string[]
 	 */
-	public const PLANNED = [ 'image-seo', 'gutenberg', 'ai', 'headless' ];
+	public const PLANNED = [ 'gutenberg', 'ai', 'headless' ];
 
 	/**
 	 * Get all modules as id => label.

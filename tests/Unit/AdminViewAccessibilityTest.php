@@ -110,8 +110,9 @@ final class AdminViewAccessibilityTest extends TestCase {
 	 */
 	public static function provide_named_view(): array {
 		return array(
-			'htaccess' => array( dirname( __DIR__, 2 ) . '/src/Admin/Views/sections/htaccess.php' ),
-			'robots'   => array( dirname( __DIR__, 2 ) . '/src/Admin/Views/sections/robots.php' ),
+			'htaccess'  => array( dirname( __DIR__, 2 ) . '/src/Admin/Views/sections/htaccess.php' ),
+			'robots'    => array( dirname( __DIR__, 2 ) . '/src/Admin/Views/sections/robots.php' ),
+			'image seo' => array( dirname( __DIR__, 2 ) . '/src/Admin/Views/image-seo.php' ),
 		);
 	}
 
