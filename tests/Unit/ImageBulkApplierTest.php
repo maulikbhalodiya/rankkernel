@@ -63,6 +63,13 @@ final class ImageBulkApplierTest extends TestCase {
 	private bool $rejectWrites = false;
 
 	/**
+	 * When true, set_transient reports failure.
+	 *
+	 * @var bool
+	 */
+	private bool $failTransient = false;
+
+	/**
 	 * Set up the test fixture.
 	 */
 	protected function setUp(): void {
@@ -117,6 +124,10 @@ final class ImageBulkApplierTest extends TestCase {
 
 		Functions\when( 'set_transient' )->alias(
 			function ( string $key, mixed $value, int $ttl = 0 ): bool { // phpcs:ignore Generic.CodeAnalysis.UnusedFunctionParameter.FoundAfterLastUsed -- stub mirrors the WordPress set_transient signature.
+				if ( $this->failTransient ) {
+					return false;
+				}
+
 				$this->transients[ $key ] = $value;
 
 				return true;
@@ -163,6 +174,8 @@ final class ImageBulkApplierTest extends TestCase {
 		$this->posts[ $id ] = [
 			'ID'             => $id,
 			'post_title'     => $title,
+			'post_type'      => 'attachment',
+			'post_status'    => 'inherit',
 			'post_mime_type' => 'image/jpeg',
 			'post_parent'    => 0,
 			'guid'           => 'https://example.com/uploads/' . $file,
@@ -470,5 +483,71 @@ final class ImageBulkApplierTest extends TestCase {
 
 		$this->assertSame( 'Harbor at dawn', $result['items'][0]['suggested'] );
 		$this->assertSame( 'fallback', $result['items'][0]['source'] );
+	}
+
+	/**
+	 * Test an explicit empty alt is never given a generated suggestion.
+	 *
+	 * The regression: preview() treated "" as missing, so applying a
+	 * selection replaced the author's deliberate decorative marker.
+	 */
+	public function test_explicit_empty_alt_is_not_suggested(): void {
+		$this->addAttachment( 30, '' );
+
+		$applier = $this->applier();
+		$preview = $applier->preview( [ 30 ], $this->userId );
+
+		$this->assertSame( '', $preview['items'][0]['suggested'] );
+		$this->assertSame( 'empty', $preview['items'][0]['source'] );
+
+		$result = $applier->apply(
+			[
+				[
+					'id'  => 30,
+					'alt' => '',
+				],
+			],
+			$this->userId
+		);
+
+		$this->assertSame( [], $result['applied'] );
+		$this->assertSame( 'empty', $result['skipped'][0]['reason'] );
+		$this->assertSame( '', $this->meta[30]['_wp_attachment_image_alt'] );
+	}
+
+	/**
+	 * Test a reviewer can still replace an explicit empty value by hand.
+	 */
+	public function test_explicit_empty_alt_can_be_replaced_by_hand(): void {
+		$this->addAttachment( 31, '' );
+
+		$applier = $this->applier();
+		$applier->preview( [ 31 ], $this->userId );
+
+		$result = $applier->apply(
+			[
+				[
+					'id'  => 31,
+					'alt' => 'Typed by the reviewer',
+				],
+			],
+			$this->userId
+		);
+
+		$this->assertSame( [ 31 ], $result['applied'] );
+		$this->assertSame( 'Typed by the reviewer', $this->meta[31]['_wp_attachment_image_alt'] );
+	}
+
+	/**
+	 * Test a preview that cannot be stored is reported, not announced as ready.
+	 */
+	public function test_failed_preview_storage_is_reported(): void {
+		$this->addAttachment( 32, null );
+		$this->failTransient = true;
+
+		$preview = $this->applier()->preview( [ 32 ], $this->userId );
+
+		$this->assertSame( '', $preview['key'] );
+		$this->assertNotSame( [], $preview['errors'] );
 	}
 }

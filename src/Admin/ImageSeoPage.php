@@ -57,6 +57,11 @@ final class ImageSeoPage {
 	private const NONCE_APPLY = 'rankkernel_image_apply';
 
 	/**
+	 * Discard-preview nonce action.
+	 */
+	private const NONCE_DISCARD = 'rankkernel_image_discard';
+
+	/**
 	 * Rows per library page.
 	 */
 	private const PER_PAGE = 50;
@@ -102,6 +107,14 @@ final class ImageSeoPage {
 	 * wp safe redirect can still send headers.
 	 */
 	public function maybeHandleSave(): void {
+		// Marker read only, verified in handleDiscard.
+		// phpcs:ignore WordPress.Security.NonceVerification.Recommended
+		if ( isset( $_GET['rk_discard'] ) ) {
+			$this->handleDiscard();
+
+			return;
+		}
+
 		// phpcs:ignore WordPress.Security.NonceVerification.Missing -- delegates to handlers which verify capability plus their own nonce.
 		$requestMethod = isset( $_SERVER['REQUEST_METHOD'] ) && is_string( $_SERVER['REQUEST_METHOD'] ) ? sanitize_text_field( wp_unslash( $_SERVER['REQUEST_METHOD'] ) ) : '';
 
@@ -155,7 +168,7 @@ final class ImageSeoPage {
 		}
 
 		$src = plugins_url( 'assets/js/image-seo-admin.js', (string) RANKKERNEL_FILE );
-		wp_register_script( 'rankkernel-image-seo', $src, [ 'wp-i18n', 'wp-a11y' ], $version, true );
+		wp_register_script( 'rankkernel-image-seo', $src, [ 'wp-i18n' ], $version, true );
 
 		if ( function_exists( 'wp_set_script_translations' ) ) {
 			wp_set_script_translations( 'rankkernel-image-seo', 'rankkernel' );
@@ -207,7 +220,11 @@ final class ImageSeoPage {
 		$errorMessages = [
 			'save_failed'   => __( 'The settings could not be saved. Check the highlighted fields and try again.', 'rankkernel' ),
 			'preview_empty' => __( 'Choose at least one image to preview.', 'rankkernel' ),
-			'preview_large' => __( 'Select at most 50 images per bulk operation.', 'rankkernel' ),
+			'preview_large' => sprintf(
+				/* translators: %d: maximum attachments per bulk operation. */
+				__( 'Select at most %d images per bulk operation.', 'rankkernel' ),
+				ImageBulkApplier::MAX_IDS
+			),
 			'apply_failed'  => __( 'No image could be updated because the media library rejected the write. Check the file permissions and try again.', 'rankkernel' ),
 		];
 
@@ -218,15 +235,15 @@ final class ImageSeoPage {
 		$settingsErrors = $this->readSettingsErrors();
 
 		$all             = $settings->all();
-		$runtimeAlt      = ! empty( $all['runtime_alt'] );
+		$runtimeAlt      = true === ImageSeoSettings::normalizeBool( $all['runtime_alt'] ?? null );
 		$altTemplate     = (string) ( $all['alt_template'] ?? '' );
-		$runtimeTitle    = ! empty( $all['runtime_title'] );
+		$runtimeTitle    = true === ImageSeoSettings::normalizeBool( $all['runtime_title'] ?? null );
 		$titleTemplate   = (string) ( $all['title_template'] ?? '' );
 		$supportedTokens = ImageTokens::SUPPORTED;
 		$moduleActive    = null === $this->enableMap ? true : $this->enableMap->isEnabled( 'image-seo' );
 
 		$filters  = $this->listFilters();
-		$counts   = $inventory->countByStatus();
+		$counts   = $inventory->countByStatus( $filters['search'] );
 		$rows     = $inventory->listSlice( ( $filters['page'] - 1 ) * self::PER_PAGE, self::PER_PAGE + 1, $filters['status'], $filters['search'] );
 		$hasNext  = count( $rows ) > self::PER_PAGE;
 		$listRows = array_slice( $rows, 0, self::PER_PAGE );
@@ -306,9 +323,31 @@ final class ImageSeoPage {
 		$settingsNonce = function_exists( 'wp_nonce_field' ) ? wp_nonce_field( self::NONCE_SETTINGS, '_rk_image_settings_nonce', true, false ) : '';
 		$bulkNonce     = function_exists( 'wp_nonce_field' ) ? wp_nonce_field( self::NONCE_BULK, '_rk_image_bulk_nonce', true, false ) : '';
 		$applyNonce    = function_exists( 'wp_nonce_field' ) ? wp_nonce_field( self::NONCE_APPLY, '_rk_image_apply_nonce', true, false ) : '';
+		$discardUrl    = function_exists( 'wp_nonce_url' )
+			? wp_nonce_url( admin_url( 'admin.php?page=' . self::SLUG . '&rk_discard=1' ), self::NONCE_DISCARD )
+			: admin_url( 'admin.php?page=' . self::SLUG );
 		$searchFormUrl = admin_url( 'admin.php' );
 
 		require __DIR__ . '/Views/image-seo.php';
+	}
+
+	/**
+	 * Discard the stored preview for the current user.
+	 *
+	 * Discard is a real action rather than a link back to the screen: the
+	 * per-user transient is deleted, so a later visit cannot resurrect a
+	 * preview the reviewer chose to abandon.
+	 */
+	private function handleDiscard(): void {
+		$this->requireAccess( self::NONCE_DISCARD, '_wpnonce' );
+
+		$userId = function_exists( 'get_current_user_id' ) ? (int) get_current_user_id() : 0;
+
+		if ( $userId > 0 && function_exists( 'delete_transient' ) ) {
+			delete_transient( ImageBulkApplier::TRANSIENT_PREFIX . $userId );
+		}
+
+		$this->redirect( '' );
 	}
 
 	/**
@@ -319,12 +358,13 @@ final class ImageSeoPage {
 
 		$settings = $this->settings ?? new ImageSeoSettings();
 
-		// Verified in requireAccess, checkbox presence is the value.
+		// Verified in requireAccess, then normalized through the same
+		// allowlist the runtime uses. A crafted value such as "off" or "0"
+		// therefore cannot enable automation.
 		// phpcs:ignore WordPress.Security.NonceVerification.Missing
-		$runtimeAlt = isset( $_POST['rk_image_runtime_alt'] );
-		// Verified in requireAccess, checkbox presence is the value.
+		$runtimeAlt = true === ImageSeoSettings::normalizeBool( isset( $_POST['rk_image_runtime_alt'] ) && is_string( $_POST['rk_image_runtime_alt'] ) ? sanitize_text_field( wp_unslash( $_POST['rk_image_runtime_alt'] ) ) : '0' );
 		// phpcs:ignore WordPress.Security.NonceVerification.Missing
-		$runtimeTitle = isset( $_POST['rk_image_runtime_title'] );
+		$runtimeTitle = true === ImageSeoSettings::normalizeBool( isset( $_POST['rk_image_runtime_title'] ) && is_string( $_POST['rk_image_runtime_title'] ) ? sanitize_text_field( wp_unslash( $_POST['rk_image_runtime_title'] ) ) : '0' );
 
 		// Verified in requireAccess, sanitized below.
 		// phpcs:ignore WordPress.Security.NonceVerification.Missing -- verified in requireAccess; sanitized below.
@@ -628,6 +668,30 @@ final class ImageSeoPage {
 
 		$inventory = $this->inventory ?? new ImageInventory();
 		$items     = [];
+		$ids       = [];
+
+		foreach ( array_keys( $preview['items'] ) as $candidate ) {
+			$candidate = (int) $candidate;
+
+			if ( $candidate > 0 ) {
+				$ids[] = $candidate;
+			}
+		}
+
+		// One bounded query primes the post and meta caches for every
+		// previewed id, so rowFor() below does not cost two reads per row.
+		if ( [] !== $ids && function_exists( 'get_posts' ) ) {
+			get_posts(
+				[
+					'post_type'              => 'attachment',
+					'post__in'               => $ids,
+					'posts_per_page'         => count( $ids ),
+					'orderby'                => 'post__in',
+					'no_found_rows'          => true,
+					'update_post_term_cache' => false,
+				]
+			);
+		}
 
 		foreach ( $preview['items'] as $id => $entry ) {
 			$id = (int) $id;
@@ -672,6 +736,8 @@ final class ImageSeoPage {
 				return __( 'Title fallback', 'rankkernel' );
 			case 'existing':
 				return __( 'Kept existing text', 'rankkernel' );
+			case 'empty':
+				return __( 'Kept empty by default', 'rankkernel' );
 			case 'manual':
 				return __( 'Needs manual review', 'rankkernel' );
 			default:
@@ -833,7 +899,7 @@ final class ImageSeoPage {
 		}
 
 		// phpcs:ignore WordPress.Security.NonceVerification.Recommended -- read-only display flag; cast below.
-		$page = isset( $_GET['rk_paged'] ) && is_string( $_GET['rk_paged'] ) ? max( 1, (int) sanitize_text_field( wp_unslash( $_GET['rk_paged'] ) ) ) : 1;
+		$page = isset( $_GET['rk_paged'] ) && is_string( $_GET['rk_paged'] ) ? min( 100000, max( 1, (int) sanitize_text_field( wp_unslash( $_GET['rk_paged'] ) ) ) ) : 1;
 
 		return [
 			'search' => $search,

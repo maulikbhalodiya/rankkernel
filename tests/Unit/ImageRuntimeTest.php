@@ -726,4 +726,120 @@ final class ImageRuntimeTest extends TestCase {
 		$this->assertStringContainsString( 'title="Stored title"', $out );
 		$this->assertSame( 0, $writes );
 	}
+
+	/**
+	 * Test a decorative image never receives a title.
+	 *
+	 * An empty alt is the author's explicit decorative signal. A
+	 * generated title would make assistive technology announce an image
+	 * that was deliberately silenced, so title automation must skip it.
+	 */
+	public function test_decorative_image_never_receives_a_title(): void {
+		$runtime = $this->runtime(
+			[
+				'runtime_alt'    => true,
+				'alt_template'   => '%%image_filename%%',
+				'runtime_title'  => true,
+				'title_template' => '%%image_filename%%',
+			]
+		);
+
+		$html = '<img src="https://example.com/uploads/ornament.jpg" alt="" />';
+
+		$this->assertSame( $html, $runtime->filterHtml( $html ) );
+	}
+
+	/**
+	 * Test an image with alt text never receives a generated title.
+	 */
+	public function test_described_image_never_receives_a_title(): void {
+		$runtime = $this->runtime(
+			[
+				'runtime_alt'    => false,
+				'alt_template'   => '%%image_filename%%',
+				'runtime_title'  => true,
+				'title_template' => '%%image_filename%%',
+			]
+		);
+
+		$html = '<img src="https://example.com/uploads/lake.jpg" alt="Hand written" />';
+
+		$this->assertSame( $html, $runtime->filterHtml( $html ) );
+	}
+
+	/**
+	 * Test %%post_title%% resolves from the queried post in content.
+	 */
+	public function test_post_title_token_resolves_from_queried_post(): void {
+		Functions\when( 'get_the_ID' )->justReturn( 7 );
+		Functions\when( 'get_the_title' )->justReturn( 'Queried Post' );
+
+		$runtime = $this->runtime(
+			[
+				'runtime_alt'    => false,
+				'alt_template'   => '%%image_filename%%',
+				'runtime_title'  => true,
+				'title_template' => '%%post_title%%',
+			]
+		);
+
+		$out = $runtime->filterContent( '<img src="https://example.com/uploads/lake.jpg" />' );
+
+		$this->assertStringContainsString( 'title="Queried Post"', $out );
+	}
+
+	/**
+	 * Test %%post_title%% resolves from the featured image post id.
+	 */
+	public function test_post_title_token_resolves_for_thumbnail(): void {
+		Functions\when( 'get_the_title' )->alias(
+			static fn ( int $id ): string => 8 === $id ? 'Thumb Post' : ''
+		);
+
+		$runtime = $this->runtime(
+			[
+				'runtime_alt'    => false,
+				'alt_template'   => '%%image_filename%%',
+				'runtime_title'  => true,
+				'title_template' => '%%post_title%%',
+			]
+		);
+
+		$out = $runtime->filterThumbnail( '<img src="https://example.com/uploads/lake.jpg" />', 8 );
+
+		$this->assertStringContainsString( 'title="Thumb Post"', $out );
+	}
+
+	/**
+	 * Test a class marker on a foreign host cannot claim a local attachment.
+	 */
+	public function test_foreign_class_marker_cannot_claim_local_attachment(): void {
+		Functions\when( 'wp_parse_url' )->alias(
+			static function ( string $url, int $component = -1 ): mixed {
+				$host = (string) preg_replace( '#^[a-z]+://#i', '', $url );
+				$host = explode( '/', $host )[0];
+
+				return PHP_URL_HOST === $component ? $host : $url;
+			}
+		);
+		Functions\when( 'home_url' )->justReturn( 'http://127.0.0.1:8902' );
+		Functions\when( 'site_url' )->justReturn( 'http://127.0.0.1:8902' );
+		Functions\when( 'wp_get_upload_dir' )->justReturn( [ 'baseurl' => 'http://127.0.0.1:8902/wp-content/uploads' ] );
+
+		$this->alts[46]  = 'Local private wording';
+		$this->types[46] = 'image/jpeg';
+		$this->files[46] = '2026/12/lake.jpg';
+
+		$runtime = $this->runtime(
+			[
+				'runtime_alt'  => true,
+				'alt_template' => '%%image_filename%%',
+			]
+		);
+
+		$out = $runtime->filterHtml( '<img class="wp-image-46" src="https://cdn.example.net/photos/lake.jpg" />' );
+
+		$this->assertStringNotContainsString( 'Local private wording', $out );
+		$this->assertStringContainsString( 'alt="lake"', $out );
+	}
 }

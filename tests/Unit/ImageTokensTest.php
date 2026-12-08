@@ -47,8 +47,6 @@ final class ImageTokensTest extends TestCase {
 
 		$this->assertSame( 'sunset beach', $map['image_filename'] );
 		$this->assertSame( 'Sunset Beach', $map['image_title'] );
-		$this->assertSame( 'Evening light', $map['image_caption'] );
-		$this->assertSame( 'A photo.', $map['image_description'] );
 		$this->assertSame( 'Summer Post', $map['post_title'] );
 		$this->assertSame( 'Example', $map['sitename'] );
 		$this->assertArrayNotHasKey( 'ignored_key', $map );
@@ -215,5 +213,63 @@ final class ImageTokensTest extends TestCase {
 			'sized variant'     => [ 'photo-300x200.jpg', 'photo-300x200' ],
 			'percent encoded'   => [ 'caf%C3%A9.jpg', 'caf%C3%A9' ],
 		];
+	}
+
+	/**
+	 * Test the supported list is exactly the approved contract.
+	 */
+	public function test_supported_tokens_match_the_contract(): void {
+		$this->assertSame(
+			[ 'image_filename', 'image_title', 'post_title', 'sitename' ],
+			ImageTokens::SUPPORTED
+		);
+	}
+
+	/**
+	 * Test uppercase and padded tokens resolve instead of leaking.
+	 *
+	 * The regression: the old pattern only matched lowercase names, so
+	 * %%IMAGE_FILENAME%% and %% image_filename %% passed validation and
+	 * were then emitted literally into an alt attribute.
+	 *
+	 * @dataProvider provide_token_spellings
+	 * @param string $template Template spelling.
+	 */
+	public function test_token_spellings_resolve_or_empty( string $template ): void {
+		$out = ImageTokens::render( $template, [ 'filename' => 'sunset-beach.jpg' ] );
+
+		$this->assertStringNotContainsString( '%%', $out );
+		$this->assertSame( 'sunset beach', $out );
+	}
+
+	/**
+	 * Token spellings that must all resolve to the same value.
+	 *
+	 * @return array<string, array{0: string}>
+	 */
+	public static function provide_token_spellings(): array {
+		return [
+			'lowercase'   => [ '%%image_filename%%' ],
+			'uppercase'   => [ '%%IMAGE_FILENAME%%' ],
+			'mixed case'  => [ '%%Image_FileName%%' ],
+			'inner space' => [ '%% image_filename %%' ],
+		];
+	}
+
+	/**
+	 * Test an unknown token never survives as literal text.
+	 */
+	public function test_unknown_token_never_leaks(): void {
+		$this->assertSame( '', ImageTokens::render( '%%NOT_A_TOKEN%%', [] ) );
+		$this->assertSame( '', ImageTokens::render( '%% image_1 %%', [] ) );
+	}
+
+	/**
+	 * Test uppercase and padded unknown names are reported on save.
+	 */
+	public function test_unknown_tokens_catch_uppercase_and_spacing(): void {
+		$this->assertSame( [ 'IMAGE_CAPTION' ], ImageTokens::unknownTokens( '%%IMAGE_CAPTION%%' ) );
+		$this->assertSame( [ 'image_caption' ], ImageTokens::unknownTokens( '%% image_caption %%' ) );
+		$this->assertSame( [], ImageTokens::unknownTokens( '%%IMAGE_FILENAME%%' ) );
 	}
 }

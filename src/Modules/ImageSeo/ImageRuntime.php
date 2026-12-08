@@ -93,6 +93,13 @@ final class ImageRuntime {
 	private array $urlToId = [];
 
 	/**
+	 * Class-id trust decisions this request, keyed by id and source.
+	 *
+	 * @var array<string, bool>
+	 */
+	private array $classTrusted = [];
+
+	/**
 	 * Constructor.
 	 *
 	 * @param ImageSeoSettings|null $settings Settings store.
@@ -125,7 +132,13 @@ final class ImageRuntime {
 	 * @return string Possibly modified content.
 	 */
 	public function filterContent( string $content ): string {
-		return $this->filterHtml( $content );
+		$postTitle = '';
+
+		if ( function_exists( 'get_the_title' ) && function_exists( 'get_the_ID' ) ) {
+			$postTitle = (string) get_the_title( (int) get_the_ID() );
+		}
+
+		return $this->filterHtml( $content, $postTitle );
 	}
 
 	/**
@@ -135,8 +148,14 @@ final class ImageRuntime {
 	 * @param int    $postId Post id, when provided by the filter.
 	 * @return string Possibly modified HTML.
 	 */
-	public function filterThumbnail( string $html, int $postId = 0 ): string { // phpcs:ignore Generic.CodeAnalysis.UnusedFunctionParameter.FoundAfterLastUsed -- filter signature compatibility, only the HTML is processed.
-		return $this->filterHtml( $html );
+	public function filterThumbnail( string $html, int $postId = 0 ): string {
+		$postTitle = '';
+
+		if ( $postId > 0 && function_exists( 'get_the_title' ) ) {
+			$postTitle = (string) get_the_title( $postId );
+		}
+
+		return $this->filterHtml( $html, $postTitle );
 	}
 
 	/**
@@ -146,10 +165,11 @@ final class ImageRuntime {
 	 * before an img is judged. Context tracking is bounded: an
 	 * over-deep or badly unbalanced chunk is returned unchanged.
 	 *
-	 * @param string $content HTML chunk.
+	 * @param string $content   HTML chunk.
+	 * @param string $postTitle Optional queried post title for %%post_title%%.
 	 * @return string Possibly modified HTML, byte-identical when nothing applies.
 	 */
-	public function filterHtml( string $content ): string {
+	public function filterHtml( string $content, string $postTitle = '' ): string {
 		if ( '' === $content || ! class_exists( 'WP_HTML_Tag_Processor' ) ) {
 			return $content;
 		}
@@ -162,6 +182,12 @@ final class ImageRuntime {
 		$titleOn = $this->settings->isTitleAutomationOn();
 
 		if ( ! $altOn && ! $titleOn ) {
+			return $content;
+		}
+
+		// Nothing to do for content without an image. Skipping the tokenizer
+		// here keeps text-only singular pages at zero processing cost.
+		if ( false === stripos( $content, '<img' ) ) {
 			return $content;
 		}
 
@@ -182,7 +208,7 @@ final class ImageRuntime {
 			}
 
 			if ( 'img' === $tag ) {
-				if ( ! $this->isInsideHiddenContext( $stack ) && $this->fillTag( $processor, $altOn, $titleOn, $this->isInsideInteractiveContext( $stack ) ) ) {
+				if ( ! $this->isInsideHiddenContext( $stack ) && $this->fillTag( $processor, $altOn, $titleOn, $this->isInsideInteractiveContext( $stack ), $postTitle ) ) {
 					$changed = true;
 				}
 
@@ -310,12 +336,15 @@ final class ImageRuntime {
 	 * @param bool                   $altOn          Whether alt automation is on.
 	 * @param bool                   $titleOn        Whether title automation is on.
 	 * @param bool                   $interactive    Whether an interactive ancestor wraps the image.
+	 * @param string                 $postTitle      Queried post title for %%post_title%%.
 	 * @return bool True when the tag was modified.
 	 */
-	private function fillTag( \WP_HTML_Tag_Processor $tags, bool $altOn, bool $titleOn, bool $interactive = false ): bool {
+	private function fillTag( \WP_HTML_Tag_Processor $tags, bool $altOn, bool $titleOn, bool $interactive = false, string $postTitle = '' ): bool {
 		if ( $this->isExcludedTag( $tags ) ) {
 			return false;
 		}
+
+		$altPresent = null !== $tags->get_attribute( 'alt' );
 
 		$src = $tags->get_attribute( 'src' );
 
@@ -332,8 +361,8 @@ final class ImageRuntime {
 
 		$modified = false;
 
-		if ( $altOn && null === $tags->get_attribute( 'alt' ) ) {
-			$text = $this->buildText( 'alt_template', $src, $classId );
+		if ( $altOn && ! $altPresent ) {
+			$text = $this->buildText( 'alt_template', $src, $classId, $postTitle );
 
 			if ( '' !== $text ) {
 				$tags->set_attribute( 'alt', $text );
@@ -341,8 +370,11 @@ final class ImageRuntime {
 			}
 		}
 
-		if ( $titleOn && ! $interactive && null === $tags->get_attribute( 'title' ) ) {
-			$text = $this->buildText( 'title_template', $src, $classId );
+		// A title is never invented for an image that already carries alt text.
+		// Empty alt is the author's decorative signal, and a title would make
+		// screen readers announce an image that was deliberately silenced.
+		if ( $titleOn && ! $interactive && ! $altPresent && null === $tags->get_attribute( 'title' ) ) {
+			$text = $this->buildText( 'title_template', $src, $classId, $postTitle );
 
 			if ( '' !== $text ) {
 				$tags->set_attribute( 'title', $text );
@@ -444,9 +476,10 @@ final class ImageRuntime {
 	 * @param string $templateKey Settings key holding the template.
 	 * @param string $src         Image src URL.
 	 * @param int    $classId     Attachment id from the wp-image-{id} class, 0 when absent.
+	 * @param string $postTitle   Queried post title for %%post_title%%.
 	 * @return string Replacement text or empty string when nothing suitable exists.
 	 */
-	private function buildText( string $templateKey, string $src, int $classId = 0 ): string {
+	private function buildText( string $templateKey, string $src, int $classId = 0, string $postTitle = '' ): string {
 		$attachmentId = $classId > 0 ? $this->resolveClassId( $classId, $src ) : $this->resolveAttachmentId( $src );
 
 		if ( $attachmentId > 0 ) {
@@ -466,9 +499,10 @@ final class ImageRuntime {
 		return ImageTokens::render(
 			$template,
 			[
-				'filename' => $this->basenameNoExt( $src ),
-				'title'    => $attachmentId > 0 ? $this->attachmentTitle( $attachmentId ) : '',
-				'sitename' => function_exists( 'get_bloginfo' ) ? (string) get_bloginfo( 'name' ) : '',
+				'filename'   => $this->basenameNoExt( $src ),
+				'title'      => $attachmentId > 0 ? $this->attachmentTitle( $attachmentId ) : '',
+				'post_title' => $postTitle,
+				'sitename'   => function_exists( 'get_bloginfo' ) ? (string) get_bloginfo( 'name' ) : '',
 			]
 		);
 	}
@@ -502,7 +536,13 @@ final class ImageRuntime {
 	 * @return int Attachment id or 0.
 	 */
 	private function resolveClassId( int $classId, string $src ): int {
-		if ( $this->classIdMatchesSource( $classId, $src ) ) {
+		$key = $classId . '|' . $src;
+
+		if ( ! isset( $this->classTrusted[ $key ] ) ) {
+			$this->classTrusted[ $key ] = $this->classIdMatchesSource( $classId, $src );
+		}
+
+		if ( $this->classTrusted[ $key ] ) {
 			return $classId;
 		}
 
@@ -520,6 +560,10 @@ final class ImageRuntime {
 	 * @return bool The result.
 	 */
 	private function classIdMatchesSource( int $attachmentId, string $src ): bool {
+		if ( ! $this->isLocalSource( $src ) ) {
+			return false;
+		}
+
 		if ( ! $this->isAttachment( $attachmentId ) || ! function_exists( 'get_post_meta' ) ) {
 			return false;
 		}
@@ -553,11 +597,12 @@ final class ImageRuntime {
 	/**
 	 * Resolve an attachment id for an image URL.
 	 *
-	 * Prefers the wp-image-{id} class, which requires no query. Falls
-	 * back to one bounded lookup per unknown URL, memoized per request
-	 * including misses. A source on another host can never resolve to a
-	 * local attachment, so it skips the lookup entirely. No network
-	 * request is ever made.
+	 * The wp-image-{id} class is tried first: it needs no URL lookup,
+	 * only one cached attachment read to confirm the file matches the
+	 * source. Anything else falls back to one bounded lookup per unknown
+	 * URL, memoized per request including misses. A source on another
+	 * host can never resolve to a local attachment, so it skips the
+	 * lookup entirely. No network request is ever made.
 	 *
 	 * @param string $src Image src URL.
 	 * @return int Attachment id or 0.

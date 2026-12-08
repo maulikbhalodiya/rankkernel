@@ -124,6 +124,22 @@ final class ImageBulkApplier {
 				continue;
 			}
 
+			// An explicitly empty value is the author saying "decorative".
+			// It is never given a generated suggestion, so applying the
+			// selection leaves it untouched unless the reviewer types a
+			// replacement for that row by hand.
+			if ( 'empty' === $row['alt_status'] ) {
+				$items[] = [
+					'id'        => $id,
+					'filename'  => $row['filename'],
+					'current'   => '',
+					'suggested' => '',
+					'source'    => 'empty',
+					'editable'  => true,
+				];
+				continue;
+			}
+
 			$suggestion = $this->suggestFor( $id, $row );
 
 			$items[] = [
@@ -152,7 +168,18 @@ final class ImageBulkApplier {
 		$key = $this->previewKey( $userId );
 
 		if ( '' !== $key && function_exists( 'set_transient' ) ) {
-			set_transient( $key, $payload, self::PREVIEW_TTL );
+			$stored = set_transient( $key, $payload, self::PREVIEW_TTL );
+
+			// A preview that could not be stored must not be announced as
+			// ready: the later apply would find nothing and report a missing
+			// preview, which would look like a user error.
+			if ( false === $stored ) {
+				return [
+					'key'    => '',
+					'items'  => $items,
+					'errors' => [ __( 'The preview could not be stored. Please try again.', 'rankkernel' ) ],
+				];
+			}
 		}
 
 		return [

@@ -39,6 +39,7 @@
  * @var string                                                                                  $bulkNonce       Bulk nonce fields HTML.
  * @var string                                                                                  $applyNonce      Apply nonce fields HTML.
  * @var string                                                                                  $searchFormUrl   Search form action URL.
+ * @var string                                                                                  $discardUrl      Nonce-protected discard URL.
  */
 
 declare(strict_types=1);
@@ -291,7 +292,7 @@ $rkImageHasFilter = '' !== $filters['search'] || 'all' !== $filters['status'];
 
 				<div class="rk-image-form-actions">
 					<input type="submit" name="rankkernel_image_apply" class="rk-ui-btn rk-ui-btn-primary" value="<?php echo esc_attr__( 'Apply suggestions', 'rankkernel' ); ?>" />
-					<a class="rk-ui-btn rk-ui-btn-secondary" href="<?php echo esc_url( admin_url( 'admin.php?page=rankkernel-image-seo' ) ); ?>"><?php echo esc_html__( 'Discard preview', 'rankkernel' ); ?></a>
+					<a class="rk-ui-btn rk-ui-btn-secondary" href="<?php echo esc_url( $discardUrl ); ?>"><?php echo esc_html__( 'Discard preview', 'rankkernel' ); ?></a>
 				</div>
 			</form>
 		</section>

@@ -29,16 +29,19 @@ final class ImageTokens {
 	public const SUPPORTED = [
 		'image_filename',
 		'image_title',
-		'image_caption',
-		'image_description',
 		'post_title',
 		'sitename',
 	];
 
 	/**
-	 * Placeholder pattern, shared with the RankKernel template convention.
+	 * Placeholder pattern.
+	 *
+	 * Deliberately wider than the supported list: any %%...%% run is
+	 * matched, including uppercase and padded forms, so a token can
+	 * never survive rendering as literal text. Matching is
+	 * case-insensitive and tolerant of inner spaces.
 	 */
-	private const TOKEN_PATTERN = '/%%([a-z_]+)%%/';
+	private const TOKEN_PATTERN = '/%%\s*([A-Za-z0-9_]+)\s*%%/';
 
 	/**
 	 * Maximum resolved output length in characters.
@@ -61,7 +64,9 @@ final class ImageTokens {
 		$unknown = [];
 
 		foreach ( $matches[1] as $token ) {
-			if ( ! in_array( $token, self::SUPPORTED, true ) && ! in_array( $token, $unknown, true ) ) {
+			$normalized = strtolower( $token );
+
+			if ( ! in_array( $normalized, self::SUPPORTED, true ) && ! in_array( $token, $unknown, true ) ) {
 				$unknown[] = $token;
 			}
 		}
@@ -73,9 +78,8 @@ final class ImageTokens {
 	 * Build the token value map for one image.
 	 *
 	 * Accepted context keys: filename (basename without extension),
-	 * title, caption, description, post_title, sitename. Missing or
-	 * non-string values resolve to empty strings; unknown extra keys
-	 * are ignored.
+	 * title, post_title, sitename. Missing or non-string values resolve
+	 * to empty strings; unknown extra keys are ignored.
 	 *
 	 * @param array<string, mixed> $context Image and page context values.
 	 * @return array<string, string> Token name => resolved value.
@@ -93,14 +97,6 @@ final class ImageTokens {
 
 		if ( isset( $context['title'] ) && is_string( $context['title'] ) ) {
 			$map['image_title'] = self::meaningfulText( $context['title'] );
-		}
-
-		if ( isset( $context['caption'] ) && is_string( $context['caption'] ) ) {
-			$map['image_caption'] = self::meaningfulText( $context['caption'] );
-		}
-
-		if ( isset( $context['description'] ) && is_string( $context['description'] ) ) {
-			$map['image_description'] = self::meaningfulText( $context['description'] );
 		}
 
 		if ( isset( $context['post_title'] ) && is_string( $context['post_title'] ) ) {
@@ -134,7 +130,7 @@ final class ImageTokens {
 		$resolved = preg_replace_callback(
 			self::TOKEN_PATTERN,
 			static function ( array $matches ) use ( $map ): string {
-				$token = $matches[1];
+				$token = strtolower( $matches[1] );
 
 				return $map[ $token ] ?? '';
 			},

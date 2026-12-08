@@ -149,6 +149,8 @@ final class ImageInventoryTest extends TestCase {
 		$this->posts[ $id ] = [
 			'ID'             => $id,
 			'post_title'     => $title,
+			'post_type'      => 'attachment',
+			'post_status'    => 'inherit',
 			'post_mime_type' => $mime,
 			'post_parent'    => 0,
 			'guid'           => 'https://example.com/uploads/photo-' . $id . '.jpg',
@@ -251,5 +253,59 @@ final class ImageInventoryTest extends TestCase {
 		$this->assertSame( 'present', $row['alt_status'] );
 		$this->assertSame( 'Evening light', $row['alt'] );
 		$this->assertSame( 'photo-7.jpg', $row['filename'] );
+	}
+
+	/**
+	 * Test a trashed attachment is not treated as writable.
+	 */
+	public function test_row_for_rejects_trashed_attachment(): void {
+		$this->addAttachment( 20, null );
+		$this->posts[20]['post_status'] = 'trash';
+
+		$this->assertNull( ( new ImageInventory() )->rowFor( 20 ) );
+	}
+
+	/**
+	 * Test a non-attachment post with an image mime is rejected.
+	 */
+	public function test_row_for_rejects_non_attachment_post(): void {
+		$this->addAttachment( 21, null );
+		$this->posts[21]['post_type'] = 'post';
+
+		$this->assertNull( ( new ImageInventory() )->rowFor( 21 ) );
+	}
+
+	/**
+	 * Test duplicate alt rows resolve the way the aggregate counts them.
+	 *
+	 * One empty row and one filled row must read as present, so the list
+	 * cannot disagree with the header.
+	 */
+	public function test_row_for_duplicate_alt_rows_any_non_empty_wins(): void {
+		$this->addAttachment( 22, null );
+
+		Functions\when( 'metadata_exists' )->alias(
+			static function ( string $type, int $id, string $key ): bool {
+				return 22 === $id && '_wp_attachment_image_alt' === $key;
+			}
+		);
+
+		Functions\when( 'get_post_meta' )->alias(
+			function ( int $id, string $key, bool $single = false ): mixed {
+				if ( 22 === $id && '_wp_attachment_image_alt' === $key ) {
+					return $single ? 'Filled value' : [ '', 'Filled value' ];
+				}
+
+				$value = $this->meta[ $id ][ $key ] ?? '';
+
+				return $single ? $value : [ $value ];
+			}
+		);
+
+		$row = ( new ImageInventory() )->rowFor( 22 );
+
+		$this->assertIsArray( $row );
+		$this->assertSame( 'present', $row['alt_status'] );
+		$this->assertSame( 'Filled value', $row['alt'] );
 	}
 }

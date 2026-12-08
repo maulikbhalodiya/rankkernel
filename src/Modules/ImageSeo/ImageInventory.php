@@ -15,9 +15,12 @@ defined( 'ABSPATH' ) || exit;
 /**
  * Bounded attachment inventory for the Image SEO library screen.
  *
- * Counts come from a single GROUP BY query; rows come from one paged
- * get_posts call plus per-row meta reads that stay bounded by the page
- * size. Nothing here ever scans the whole library.
+ * Counts come from one aggregate query over the image attachments, so the
+ * header costs one scan of the attachment table per screen; rows come from
+ * one paged get_posts call whose caches are primed, so per-row reads stay
+ * off the database. The aggregate is bounded by the library size, not by
+ * the page size, and is the only part of this class that scales with the
+ * whole library.
  */
 final class ImageInventory {
 	/**
@@ -51,9 +54,11 @@ final class ImageInventory {
 	 * Counts ignore trash. Statuses: missing (no meta row), empty
 	 * (meta row holding ''), present (anything else).
 	 *
+	 * @param string $search Optional title substring, applied so the
+	 *                       header counts describe the same set as the rows.
 	 * @return array{missing: int, empty: int, present: int} The result.
 	 */
-	public function countByStatus(): array {
+	public function countByStatus( string $search = '' ): array {
 		$counts = [
 			'missing' => 0,
 			'empty'   => 0,
@@ -66,17 +71,38 @@ final class ImageInventory {
 
 		// Direct query: one aggregate over the two tables. The inner query
 		// classifies each attachment once, so a duplicated meta row from an
-		// import cannot inflate the totals; any non-empty value wins.
-		// No user input reaches the SQL; placeholders would add nothing here.
-		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- single aggregate for the inventory header; rows themselves use cached APIs.
-		$rows = $this->db->get_results(
-			'SELECT per_post.st AS st, COUNT(*) AS c FROM ('
+		// import cannot inflate the totals; any non-empty value wins. The
+		// status set matches listSlice(), so the header and the rows agree.
+		// The optional search term is the only variable, and it is bound
+		// through prepare().
+		$where = "p.post_type = 'attachment' AND p.post_mime_type LIKE 'image/%' AND p.post_status IN ( 'inherit', 'private' )";
+		$args  = [];
+
+		if ( '' !== $search && method_exists( $this->db, 'prepare' ) && method_exists( $this->db, 'esc_like' ) ) {
+			$where .= ' AND p.post_title LIKE %s';
+			$args[] = '%' . $this->db->esc_like( $search ) . '%';
+		}
+
+		$sql = 'SELECT per_post.st AS st, COUNT(*) AS c FROM ('
 			. "SELECT CASE WHEN MAX(pm.meta_value) IS NULL THEN 'missing' WHEN MAX(pm.meta_value) = '' THEN 'empty' ELSE 'present' END AS st"
 			. " FROM {$this->db->posts} AS p LEFT JOIN {$this->db->postmeta} AS pm ON ( pm.post_id = p.ID AND pm.meta_key = '_wp_attachment_image_alt' )"
-			. " WHERE p.post_type = 'attachment' AND p.post_mime_type LIKE 'image/%' AND p.post_status <> 'trash' GROUP BY p.ID"
-			. ') AS per_post GROUP BY per_post.st',
-			ARRAY_A
-		);
+			. " WHERE {$where} GROUP BY p.ID"
+			. ') AS per_post GROUP BY per_post.st';
+
+		if ( [] !== $args ) {
+			/**
+			 * Injected database object exposes prepare at runtime.
+			 *
+			 * @var callable $prepare
+			 */
+			$prepare = [ $this->db, 'prepare' ];
+
+			// phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared -- placeholders are added above and bound here.
+			$sql = (string) $prepare( $sql, ...$args );
+		}
+
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- single aggregate for the inventory header; rows themselves use cached APIs.
+		$rows = $this->db->get_results( $sql, ARRAY_A );
 
 		if ( ! is_array( $rows ) ) {
 			return $counts;
@@ -177,7 +203,16 @@ final class ImageInventory {
 			return null;
 		}
 
-		$mime = (string) $post->post_mime_type;
+		$mime   = (string) $post->post_mime_type;
+		$type   = (string) $post->post_type;
+		$status = (string) $post->post_status;
+
+		// A row must be a live attachment image. A post moved to trash, or a
+		// forged id pointing at some other post type, is not writable here
+		// even when it carries an image mime.
+		if ( 'attachment' !== $type || ! in_array( $status, [ 'inherit', 'private' ], true ) ) {
+			return null;
+		}
 
 		if ( '' === $mime || 0 !== strpos( $mime, 'image/' ) ) {
 			return null;
@@ -214,7 +249,18 @@ final class ImageInventory {
 		$alt_status = 'missing';
 
 		if ( function_exists( 'metadata_exists' ) && function_exists( 'get_post_meta' ) && metadata_exists( 'post', $attachmentId, '_wp_attachment_image_alt' ) ) {
-			$alt        = (string) get_post_meta( $attachmentId, '_wp_attachment_image_alt', true );
+			// Read every row so a duplicated import row cannot make the list
+			// disagree with the aggregate, where any non-empty value wins.
+			$values = get_post_meta( $attachmentId, '_wp_attachment_image_alt', false );
+			$values = is_array( $values ) ? $values : [ $values ];
+
+			foreach ( $values as $value ) {
+				if ( is_string( $value ) && '' !== trim( $value ) ) {
+					$alt = $value;
+					break;
+				}
+			}
+
 			$alt_status = '' === $alt ? 'empty' : 'present';
 		}
 

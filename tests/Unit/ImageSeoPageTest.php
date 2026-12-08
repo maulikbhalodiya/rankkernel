@@ -244,6 +244,8 @@ final class ImageSeoPageTest extends TestCase {
 		$this->posts[ $id ] = [
 			'ID'             => $id,
 			'post_title'     => 'sunset',
+			'post_type'      => 'attachment',
+			'post_status'    => 'inherit',
 			'post_mime_type' => $mime,
 			'post_parent'    => 0,
 			'guid'           => 'https://example.com/uploads/sunset-' . $id . '.png',
@@ -594,5 +596,84 @@ final class ImageSeoPageTest extends TestCase {
 
 		$this->assertStringContainsString( 'rk_notice=none_applied', $this->redirect );
 		$this->assertSame( 'later author edit', $this->meta[19]['_wp_attachment_image_alt'] );
+	}
+
+	/**
+	 * Test a crafted "off" checkbox value cannot enable automation.
+	 */
+	public function test_settings_save_normalizes_checkbox_values(): void {
+		$_SERVER['REQUEST_METHOD'] = 'POST';
+		$_POST                     = [
+			'rankkernel_image_settings_save' => '1',
+			'rk_image_runtime_alt'           => 'off',
+			'rk_image_alt_template'          => '%%image_filename%%',
+			'rk_image_runtime_title'         => '0',
+			'rk_image_title_template'        => '%%image_title%%',
+		];
+
+		$this->page()->maybeHandleSave();
+
+		$stored = $this->stored[ ImageSeoSettings::OPTION ];
+
+		$this->assertFalse( $stored['runtime_alt'] );
+		$this->assertFalse( $stored['runtime_title'] );
+	}
+
+	/**
+	 * Test the discard link deletes the stored preview.
+	 */
+	public function test_discard_deletes_the_stored_preview(): void {
+		$this->addAttachment( 40, null );
+		$this->seedPreview(
+			[
+				40 => [
+					'current'   => '',
+					'suggested' => 'sunset',
+				],
+			]
+		);
+
+		$_SERVER['REQUEST_METHOD'] = 'GET';
+		$_GET                      = [ 'rk_discard' => '1' ];
+
+		$this->page()->maybeHandleSave();
+
+		$this->assertArrayNotHasKey( ImageBulkApplier::TRANSIENT_PREFIX . '1', $this->transients );
+		$this->assertStringContainsString( 'page=rankkernel-image-seo', $this->redirect );
+		$this->assertStringNotContainsString( 'rk_step=preview', $this->redirect );
+	}
+
+	/**
+	 * Test the successful preview path stores a reviewable preview.
+	 */
+	public function test_preview_success_stores_and_redirects_to_review(): void {
+		$this->addAttachment( 41, null );
+
+		$_SERVER['REQUEST_METHOD'] = 'POST';
+		$_POST                     = [
+			'rankkernel_image_preview' => '1',
+			'image_ids'                => [ '41' ],
+		];
+
+		$this->page()->maybeHandleSave();
+
+		$this->assertStringContainsString( 'rk_notice=preview', $this->redirect );
+		$this->assertStringContainsString( 'rk_step=preview', $this->redirect );
+		$this->assertArrayHasKey( ImageBulkApplier::TRANSIENT_PREFIX . '1', $this->transients );
+	}
+
+	/**
+	 * Test an absurd page number cannot overflow the offset.
+	 */
+	public function test_render_clamps_an_absurd_page_number(): void {
+		$_SERVER['REQUEST_METHOD'] = 'GET';
+		$_GET                      = [ 'rk_paged' => '999999999999999999999999' ];
+
+		ob_start();
+		$this->page()->render();
+		$html = (string) ob_get_clean();
+
+		$this->assertStringContainsString( 'rk-image-seo', $html );
+		$this->assertStringContainsString( 'Image library', $html );
 	}
 }
