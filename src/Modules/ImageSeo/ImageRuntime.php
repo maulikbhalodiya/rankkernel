@@ -217,7 +217,12 @@ final class ImageRuntime {
 			}
 
 			if ( 'img' === $tag ) {
-				if ( ! $this->isInsideHiddenContext( $stack ) && $this->fillTag( $processor, $altOn, $titleOn, $this->isInsideInteractiveContext( $stack ), $postTitle ) ) {
+				// Images inside a hidden or presentational subtree, and images
+				// inside a functional control, are left exactly as authored.
+				// A generated file name or attachment title does not describe
+				// what a link or button does, so inventing one there would
+				// mislabel the control.
+				if ( ! $this->isInsideHiddenContext( $stack ) && ! $this->isInsideInteractiveContext( $stack ) && $this->fillTag( $processor, $altOn, $titleOn, $postTitle ) ) {
 					$changed = true;
 				}
 
@@ -330,7 +335,9 @@ final class ImageRuntime {
 		if ( is_string( $role ) ) {
 			$role = strtolower( trim( $role ) );
 
-			if ( 'presentation' === $role || 'none' === $role ) {
+			// A presentational image is decorative; an image that declares a
+			// control role is functional. Neither gets generated wording.
+			if ( in_array( $role, [ 'presentation', 'none', 'button', 'link' ], true ) ) {
 				return true;
 			}
 		}
@@ -344,11 +351,10 @@ final class ImageRuntime {
 	 * @param \WP_HTML_Tag_Processor $tags           Matched img tag.
 	 * @param bool                   $altOn          Whether alt automation is on.
 	 * @param bool                   $titleOn        Whether title automation is on.
-	 * @param bool                   $interactive    Whether an interactive ancestor wraps the image.
-	 * @param string                 $postTitle      Queried post title for %%post_title%%.
+	 * @param string                 $postTitle Queried post title for %%post_title%%.
 	 * @return bool True when the tag was modified.
 	 */
-	private function fillTag( \WP_HTML_Tag_Processor $tags, bool $altOn, bool $titleOn, bool $interactive = false, string $postTitle = '' ): bool {
+	private function fillTag( \WP_HTML_Tag_Processor $tags, bool $altOn, bool $titleOn, string $postTitle = '' ): bool {
 		// Any alt value, including an empty one, means the image is either
 		// described or deliberately decorative. Nothing is filled and no
 		// title is invented, so the rest of the work is skipped entirely.
@@ -387,7 +393,7 @@ final class ImageRuntime {
 		// A title is never invented for an image that already carries alt text.
 		// Empty alt is the author's decorative signal, and a title would make
 		// screen readers announce an image that was deliberately silenced.
-		if ( $titleOn && ! $interactive && null === $tags->get_attribute( 'title' ) ) {
+		if ( $titleOn && null === $tags->get_attribute( 'title' ) ) {
 			$text = $this->buildText( 'title_template', $src, $classId, $postTitle );
 
 			if ( '' !== $text ) {
@@ -452,7 +458,9 @@ final class ImageRuntime {
 		if ( is_string( $role ) ) {
 			$role = strtolower( trim( $role ) );
 
-			if ( 'presentation' === $role || 'none' === $role ) {
+			// A presentational image is decorative; an image that declares a
+			// control role is functional. Neither gets generated wording.
+			if ( in_array( $role, [ 'presentation', 'none', 'button', 'link' ], true ) ) {
 				return true;
 			}
 		}
