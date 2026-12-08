@@ -341,16 +341,16 @@ final class ImageRuntimeTest extends TestCase {
 	}
 
 	/**
-	 * Test an image inside a link or button is still filled.
+	 * Test an image inside a functional control is left untouched.
 	 *
-	 * A control that contains only an image needs that alt text as its
-	 * accessible name, so skipping linked images would remove the only
-	 * name the control could have.
+	 * A generated file name or attachment title does not describe what a
+	 * link or button does, so the conservative contract is to skip these
+	 * entirely rather than mislabel the control.
 	 *
 	 * @dataProvider provide_interactive_wrappers
 	 * @param string $html Wrapped image markup.
 	 */
-	public function test_image_inside_interactive_container_is_filled( string $html ): void {
+	public function test_image_inside_interactive_container_is_skipped( string $html ): void {
 		$runtime = $this->runtime(
 			[
 				'runtime_alt'  => true,
@@ -358,9 +358,7 @@ final class ImageRuntimeTest extends TestCase {
 			]
 		);
 
-		$out = $runtime->filterHtml( $html );
-
-		$this->assertStringContainsString( 'alt="sunset beach"', $out );
+		$this->assertSame( $html, $runtime->filterHtml( $html ) );
 	}
 
 	/**
@@ -454,7 +452,7 @@ final class ImageRuntimeTest extends TestCase {
 		$out = $runtime->filterHtml( $html );
 
 		$this->assertStringContainsString( 'alt="one"', $out );
-		$this->assertStringContainsString( 'alt="two"', $out );
+		$this->assertStringNotContainsString( 'alt="two"', $out );
 		$this->assertStringNotContainsString( 'alt="three"', $out );
 		$this->assertStringContainsString( 'alt="four"', $out );
 	}
@@ -496,12 +494,9 @@ final class ImageRuntimeTest extends TestCase {
 	}
 
 	/**
-	 * Test title text is suppressed inside an interactive container.
-	 *
-	 * The alt still fills so the control keeps a name, but a tooltip on
-	 * a control is noise, so title stays absent there.
+	 * Test neither alt nor title is added inside an interactive container.
 	 */
-	public function test_title_is_suppressed_inside_interactive_container(): void {
+	public function test_interactive_container_receives_no_attributes(): void {
 		$runtime = $this->runtime(
 			[
 				'runtime_alt'    => true,
@@ -511,10 +506,42 @@ final class ImageRuntimeTest extends TestCase {
 			]
 		);
 
-		$out = $runtime->filterHtml( '<a href="/gallery"><img src="https://example.com/uploads/sunset-beach.jpg" /></a>' );
+		$html = '<a href="/gallery"><img src="https://example.com/uploads/sunset-beach.jpg" /></a>';
 
-		$this->assertStringContainsString( 'alt="sunset beach"', $out );
-		$this->assertStringNotContainsString( 'title=', $out );
+		$this->assertSame( $html, $runtime->filterHtml( $html ) );
+	}
+
+	/**
+	 * Test an image that declares a functional role is skipped.
+	 *
+	 * @dataProvider provide_functional_roles
+	 * @param string $role Declared role.
+	 */
+	public function test_functional_role_image_is_skipped( string $role ): void {
+		$runtime = $this->runtime(
+			[
+				'runtime_alt'    => true,
+				'alt_template'   => '%%image_filename%%',
+				'runtime_title'  => true,
+				'title_template' => '%%image_filename%%',
+			]
+		);
+
+		$html = '<img role="' . $role . '" src="https://example.com/uploads/sunset-beach.jpg" />';
+
+		$this->assertSame( $html, $runtime->filterHtml( $html ) );
+	}
+
+	/**
+	 * Functional role fixtures.
+	 *
+	 * @return array<string, array{0: string}>
+	 */
+	public static function provide_functional_roles(): array {
+		return [
+			'button' => [ 'button' ],
+			'link'   => [ 'link' ],
+		];
 	}
 
 	/**
