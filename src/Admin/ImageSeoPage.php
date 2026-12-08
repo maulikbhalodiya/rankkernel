@@ -64,7 +64,7 @@ final class ImageSeoPage {
 	/**
 	 * Rows per library page.
 	 */
-	private const PER_PAGE = 50;
+	private const PER_PAGE = ImageInventory::PER_PAGE;
 
 	/**
 	 * Skip reason codes the screen can report.
@@ -232,14 +232,15 @@ final class ImageSeoPage {
 		}
 
 		$errorMessages = [
-			'save_failed'   => __( 'The settings could not be saved. Check the highlighted fields and try again.', 'rankkernel' ),
-			'preview_empty' => __( 'Choose at least one image to preview.', 'rankkernel' ),
-			'preview_large' => sprintf(
+			'save_failed'    => __( 'The settings could not be saved. Check the highlighted fields and try again.', 'rankkernel' ),
+			'preview_empty'  => __( 'Choose at least one image to preview.', 'rankkernel' ),
+			'preview_failed' => __( 'The preview could not be stored. Please try again.', 'rankkernel' ),
+			'preview_large'  => sprintf(
 				/* translators: %d: maximum attachments per bulk operation. */
 				__( 'Select at most %d images per bulk operation.', 'rankkernel' ),
 				ImageBulkApplier::MAX_IDS
 			),
-			'apply_failed'  => __( 'No image could be updated because the media library rejected the write. Check the file permissions and try again.', 'rankkernel' ),
+			'apply_failed'   => __( 'No image could be updated because the media library rejected the write. Check the file permissions and try again.', 'rankkernel' ),
 		];
 
 		if ( '' !== $error && isset( $errorMessages[ $error ] ) ) {
@@ -278,7 +279,12 @@ final class ImageSeoPage {
 			$dimensions = '';
 
 			if ( (int) ( $row['width'] ?? 0 ) > 0 && (int) ( $row['height'] ?? 0 ) > 0 ) {
-				$dimensions = (int) $row['width'] . ' x ' . (int) $row['height'];
+				$dimensions = sprintf(
+					/* translators: 1: image width in pixels, 2: image height in pixels. */
+					__( '%1$d × %2$d', 'rankkernel' ),
+					(int) $row['width'],
+					(int) $row['height']
+				);
 			}
 
 			$rowItems[] = [
@@ -337,6 +343,8 @@ final class ImageSeoPage {
 		$settingsNonce = function_exists( 'wp_nonce_field' ) ? wp_nonce_field( self::NONCE_SETTINGS, '_rk_image_settings_nonce', true, false ) : '';
 		$bulkNonce     = function_exists( 'wp_nonce_field' ) ? wp_nonce_field( self::NONCE_BULK, '_rk_image_bulk_nonce', true, false ) : '';
 		$applyNonce    = function_exists( 'wp_nonce_field' ) ? wp_nonce_field( self::NONCE_APPLY, '_rk_image_apply_nonce', true, false ) : '';
+		$screenSlug    = self::SLUG;
+		$screenUrl     = admin_url( 'admin.php?page=' . self::SLUG );
 		$discardUrl    = function_exists( 'wp_nonce_url' )
 			? wp_nonce_url( admin_url( 'admin.php?page=' . self::SLUG . '&rk_discard=1' ), self::NONCE_DISCARD )
 			: admin_url( 'admin.php?page=' . self::SLUG );
@@ -455,7 +463,9 @@ final class ImageSeoPage {
 		$result = $bulk->preview( $ids, (int) $userId );
 
 		if ( '' === $result['key'] ) {
-			$this->redirect( '&rk_error=apply_failed' );
+			// A storage failure is not a write failure, so it gets its own
+			// message instead of blaming the media library.
+			$this->redirect( [] !== $result['errors'] ? '&rk_error=preview_failed' : '&rk_error=apply_failed' );
 
 			return;
 		}
@@ -508,7 +518,7 @@ final class ImageSeoPage {
 		// A write that never persisted is an error, never a success: the
 		// only case reported as an error is a pure persistence failure.
 		if ( 0 === $applied && 0 === $unchanged && $failed > 0 ) {
-			$this->redirect( '&rk_error=apply_failed&rk_failed_reason=write' . $this->reasonsQuery( $reasons ) );
+			$this->redirect( '&rk_error=apply_failed' . $this->reasonsQuery( $reasons ) );
 
 			return;
 		}
@@ -739,6 +749,7 @@ final class ImageSeoPage {
 			get_posts(
 				[
 					'post_type'              => 'attachment',
+					'post_status'            => [ 'inherit', 'private' ],
 					'post__in'               => $ids,
 					'posts_per_page'         => count( $ids ),
 					'orderby'                => 'post__in',

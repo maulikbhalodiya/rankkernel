@@ -106,6 +106,9 @@ final class ImageBulkApplierTest extends TestCase {
 			}
 		);
 
+		Functions\when( 'get_posts' )->justReturn( [] );
+		Functions\when( 'sanitize_text_field' )->alias( static fn ( string $v ): string => trim( $v ) );
+
 		Functions\when( 'update_post_meta' )->alias(
 			function ( int $id, string $key, mixed $value ): bool {
 				if ( ! $this->rejectWrites ) {

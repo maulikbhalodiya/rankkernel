@@ -89,7 +89,7 @@ final class ImageInventory {
 		}
 
 		$sql = 'SELECT per_post.st AS st, COUNT(*) AS c FROM ('
-			. "SELECT CASE WHEN MAX(pm.meta_value) IS NULL THEN 'missing' WHEN MAX(pm.meta_value) = '' THEN 'empty' ELSE 'present' END AS st"
+			. "SELECT CASE WHEN MAX(pm.meta_value) IS NULL THEN 'missing' WHEN MAX(TRIM(pm.meta_value)) = '' THEN 'empty' ELSE 'present' END AS st"
 			. " FROM {$this->db->posts} AS p LEFT JOIN {$this->db->postmeta} AS pm ON ( pm.post_id = p.ID AND pm.meta_key = '_wp_attachment_image_alt' )"
 			. " WHERE {$where} GROUP BY p.ID"
 			. ') AS per_post GROUP BY per_post.st';

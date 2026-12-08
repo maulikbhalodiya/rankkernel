@@ -75,6 +75,15 @@ final class ImageTokens {
 			}
 		}
 
+		// A lone or unbalanced delimiter is malformed, not a token. It is
+		// reported so save rejects it, and render() strips it rather than
+		// letting it reach an attribute.
+		$stripped = preg_replace( self::TOKEN_PATTERN, '', $template );
+
+		if ( is_string( $stripped ) && str_contains( $stripped, '%%' ) ) {
+			$unknown[] = '%%';
+		}
+
 		return $unknown;
 	}
 

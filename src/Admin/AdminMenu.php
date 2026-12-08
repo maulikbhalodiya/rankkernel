@@ -285,7 +285,7 @@ final class AdminMenu {
 	 * @return ImageSeoPage The result.
 	 */
 	public function getImageSeoPage(): ImageSeoPage {
-		return $this->imageSeoPage ??= new ImageSeoPage();
+		return $this->imageSeoPage ??= new ImageSeoPage( null, null, null, $this->enableMap );
 	}
 
 	/**

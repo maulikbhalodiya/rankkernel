@@ -141,7 +141,9 @@ final class ImageRuntime {
 	public function filterContent( string $content ): string {
 		$postTitle = '';
 
-		if ( function_exists( 'get_the_title' ) && function_exists( 'get_the_ID' ) ) {
+		// The title lookup is only useful when the chunk has an image, so
+		// text-only pages and archive loops skip it entirely.
+		if ( false !== stripos( $content, '<img' ) && function_exists( 'get_the_title' ) && function_exists( 'get_the_ID' ) ) {
 			$postTitle = (string) get_the_title( (int) get_the_ID() );
 		}
 
@@ -472,6 +474,15 @@ final class ImageRuntime {
 
 		if ( is_string( $src ) && ( str_starts_with( $src, 'data:' ) || '' === trim( $src ) ) ) {
 			return true;
+		}
+
+		// A lazy-loading placeholder keeps the real source in a data
+		// attribute. Naming the placeholder file would describe the loader,
+		// not the image, so these are left to the lazy-loader.
+		foreach ( [ 'data-src', 'data-lazy-src', 'data-original' ] as $lazyAttribute ) {
+			if ( null !== $tags->get_attribute( $lazyAttribute ) ) {
+				return true;
+			}
 		}
 
 		return false;

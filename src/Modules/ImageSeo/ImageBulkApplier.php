@@ -99,6 +99,8 @@ final class ImageBulkApplier {
 			];
 		}
 
+		$this->primeCaches( $clean );
+
 		foreach ( $clean as $id ) {
 			$row = $this->inventory->rowFor( $id );
 
@@ -244,6 +246,16 @@ final class ImageBulkApplier {
 
 		$result['preview'] = 'ok';
 
+		$ids = [];
+
+		foreach ( $posted as $item ) {
+			if ( is_array( $item ) && isset( $item['id'] ) ) {
+				$ids[] = (int) $item['id'];
+			}
+		}
+
+		$this->primeCaches( $ids );
+
 		foreach ( $posted as $item ) {
 			if ( ! is_array( $item ) || ! isset( $item['id'] ) ) {
 				continue;
@@ -265,7 +277,12 @@ final class ImageBulkApplier {
 				continue;
 			}
 
-			$proposed = isset( $item['alt'] ) && is_string( $item['alt'] ) ? trim( $item['alt'] ) : '';
+			$rawProposed = isset( $item['alt'] ) && is_string( $item['alt'] ) ? $item['alt'] : '';
+
+			// apply() is public: it sanitizes again rather than trusting the
+			// controller to have done it.
+			$proposed = function_exists( 'sanitize_text_field' ) ? sanitize_text_field( $rawProposed ) : $rawProposed;
+			$proposed = trim( $proposed );
 
 			$row = $this->inventory->rowFor( $id );
 
@@ -308,7 +325,9 @@ final class ImageBulkApplier {
 				continue;
 			}
 
-			if ( $proposed === $current && '' !== $current ) {
+			// A whitespace-only difference is not a reviewable change, so it
+			// is reported unchanged instead of rewritten.
+			if ( '' !== $proposed && trim( $current ) === $proposed ) {
 				$result['unchanged'][] = $id;
 				continue;
 			}
@@ -450,6 +469,12 @@ final class ImageBulkApplier {
 			return '';
 		}
 
+		// Only published parents may contribute wording: an attachment under
+		// a draft must not turn that title into public alt text.
+		if ( 'publish' !== (string) $parent->post_status ) {
+			return '';
+		}
+
 		return ImageTokens::cleanText( (string) $parent->post_title );
 	}
 
@@ -486,6 +511,33 @@ final class ImageBulkApplier {
 			'source'     => $reason,
 			'editable'   => false,
 		];
+	}
+
+	/**
+	 * Prime the post and meta caches for a bounded id list.
+	 *
+	 * One query replaces the two reads per row that rowFor() and
+	 * parentTitle() would otherwise issue.
+	 *
+	 * @param int[] $ids Attachment ids.
+	 */
+	private function primeCaches( array $ids ): void {
+		$ids = array_values( array_filter( array_map( 'intval', $ids ), static fn ( int $id ): bool => $id > 0 ) );
+
+		if ( [] === $ids || ! function_exists( 'get_posts' ) ) {
+			return;
+		}
+
+		get_posts(
+			[
+				'post_type'              => 'attachment',
+				'post__in'               => $ids,
+				'posts_per_page'         => count( $ids ),
+				'orderby'                => 'post__in',
+				'no_found_rows'          => true,
+				'update_post_term_cache' => false,
+			]
+		);
 	}
 
 	/**

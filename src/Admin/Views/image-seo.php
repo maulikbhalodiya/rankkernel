@@ -40,6 +40,8 @@
  * @var string                                                                                  $applyNonce      Apply nonce fields HTML.
  * @var string                                                                                  $searchFormUrl   Search form action URL.
  * @var string                                                                                  $discardUrl      Nonce-protected discard URL.
+ * @var string                                                                                  $screenSlug      Screen slug.
+ * @var string                                                                                  $screenUrl       Base screen URL.
  */
 
 declare(strict_types=1);
@@ -305,7 +307,7 @@ $rkImageHasFilter = '' !== $filters['search'] || 'all' !== $filters['status'];
 			</div>
 
 			<form method="get" action="<?php echo esc_url( $searchFormUrl ); ?>" class="rk-image-search" role="search" aria-label="<?php echo esc_attr__( 'Search the image library', 'rankkernel' ); ?>">
-				<input type="hidden" name="page" value="rankkernel-image-seo" />
+				<input type="hidden" name="page" value="<?php echo esc_attr( $screenSlug ); ?>" />
 				<?php if ( 'all' !== $filters['status'] ) : ?>
 					<input type="hidden" name="rk_status" value="<?php echo esc_attr( $filters['status'] ); ?>" />
 				<?php endif; ?>
@@ -346,7 +348,7 @@ $rkImageHasFilter = '' !== $filters['search'] || 'all' !== $filters['status'];
 							<?php echo $rkImageHasFilter ? esc_html__( 'No images match this filter.', 'rankkernel' ) : esc_html__( 'No images in the library yet.', 'rankkernel' ); ?>
 						</p>
 						<?php if ( $rkImageHasFilter ) : ?>
-							<a class="rk-ui-btn rk-ui-btn-secondary" href="<?php echo esc_url( admin_url( 'admin.php?page=rankkernel-image-seo' ) ); ?>"><?php echo esc_html__( 'Clear filters', 'rankkernel' ); ?></a>
+							<a class="rk-ui-btn rk-ui-btn-secondary" href="<?php echo esc_url( $screenUrl ); ?>"><?php echo esc_html__( 'Clear filters', 'rankkernel' ); ?></a>
 						<?php endif; ?>
 					</div>
 				<?php else : ?>
@@ -354,10 +356,10 @@ $rkImageHasFilter = '' !== $filters['search'] || 'all' !== $filters['status'];
 						<table class="rk-ui-table rk-image-table">
 							<thead>
 								<tr>
-									<td class="rk-image-check">
+									<th scope="col" class="rk-image-check">
 										<label for="rk-image-select-all" class="screen-reader-text"><?php echo esc_html__( 'Select every image on this page', 'rankkernel' ); ?></label>
 										<input type="checkbox" id="rk-image-select-all" />
-									</td>
+									</th>
 									<th scope="col"><?php echo esc_html__( 'Image', 'rankkernel' ); ?></th>
 									<th scope="col"><?php echo esc_html__( 'Alt text', 'rankkernel' ); ?></th>
 								</tr>

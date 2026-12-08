@@ -277,5 +277,7 @@ final class ImageTokensTest extends TestCase {
 		$this->assertSame( [ 'image-title' ], ImageTokens::unknownTokens( '%%image-title%%' ) );
 		$this->assertSame( [ 'image filename' ], ImageTokens::unknownTokens( '%%image filename%%' ) );
 		$this->assertSame( [], ImageTokens::unknownTokens( '%%IMAGE_FILENAME%%' ) );
+		$this->assertSame( [ '%%' ], ImageTokens::unknownTokens( '%%image_filename' ) );
+		$this->assertSame( [ '%%' ], ImageTokens::unknownTokens( 'image_filename%%' ) );
 	}
 }
