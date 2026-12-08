@@ -676,4 +676,53 @@ final class ImageSeoPageTest extends TestCase {
 		$this->assertStringContainsString( 'rk-image-seo', $html );
 		$this->assertStringContainsString( 'Image library', $html );
 	}
+
+	/**
+	 * Test the review card renders the seeded preview with its suggestion.
+	 */
+	public function test_render_shows_the_review_card_for_a_stored_preview(): void {
+		$this->addAttachment( 50, null );
+		$this->seedPreview(
+			[
+				50 => [
+					'current'   => '',
+					'suggested' => 'sunset harbor',
+				],
+			]
+		);
+
+		$_SERVER['REQUEST_METHOD'] = 'GET';
+		$_GET                      = [ 'rk_step' => 'preview' ];
+
+		ob_start();
+		$this->page()->render();
+		$html = (string) ob_get_clean();
+
+		$this->assertStringContainsString( 'Review suggestions', $html );
+		$this->assertStringContainsString( 'value="sunset harbor"', $html );
+		$this->assertStringContainsString( 'rk-image-alt-50', $html );
+	}
+
+	/**
+	 * Test a partial result renders its warning and the real reason sentence.
+	 */
+	public function test_render_shows_the_partial_notice_with_reason(): void {
+		$_SERVER['REQUEST_METHOD'] = 'GET';
+		$_GET                      = [
+			'rk_notice'    => 'partial',
+			'rk_applied'   => '1',
+			'rk_unchanged' => '0',
+			'rk_skipped'   => '1',
+			'rk_failed'    => '0',
+			'rk_reasons'   => 'changed:1',
+		];
+
+		ob_start();
+		$this->page()->render();
+		$html = (string) ob_get_clean();
+
+		$this->assertStringContainsString( 'Bulk update partly applied', $html );
+		$this->assertStringContainsString( '1 image changed in the media library after the preview.', $html );
+		$this->assertStringNotContainsString( 'expired', $html );
+	}
 }

@@ -20,7 +20,7 @@
  * @var string                                                                                  $noticeSuccess   Success notice text, empty when none.
  * @var string                                                                                  $noticeWarning   Warning notice text, empty when none.
  * @var string                                                                                  $noticeError     Error notice text, empty when none.
- * @var array<int, array{count: int, label: string}>                                            $reasonLines     Per-reason skip counts for the current notice.
+ * @var string[]                                                                                $reasonLines     Per-reason sentences for the current notice.
  * @var string[]                                                                                $settingsErrors  Settings validation errors.
  * @var bool                                                                                    $runtimeAlt      Whether alt automation is on.
  * @var string                                                                                  $altTemplate     Alt template.
@@ -101,18 +101,7 @@ $rkImageHasFilter = '' !== $filters['search'] || 'all' !== $filters['status'];
 				<?php if ( [] !== $reasonLines ) : ?>
 					<ul class="rk-image-reason-list">
 						<?php foreach ( $reasonLines as $reasonLine ) : ?>
-							<li>
-								<?php
-								echo esc_html(
-									sprintf(
-										/* translators: 1: number of images, 2: reason phrase. */
-										_n( '%1$d image %2$s.', '%1$d images %2$s.', $reasonLine['count'], 'rankkernel' ),
-										$reasonLine['count'],
-										$reasonLine['label']
-									)
-								);
-								?>
-							</li>
+							<li><?php echo esc_html( $reasonLine ); ?></li>
 						<?php endforeach; ?>
 					</ul>
 				<?php endif; ?>
@@ -376,7 +365,7 @@ $rkImageHasFilter = '' !== $filters['search'] || 'all' !== $filters['status'];
 							<tbody>
 								<?php foreach ( $rowItems as $rowItem ) : ?>
 									<tr>
-										<th scope="row" class="rk-image-check">
+										<td class="rk-image-check">
 											<label class="screen-reader-text" for="rk-image-<?php echo esc_attr( (string) $rowItem['id'] ); ?>">
 												<?php
 												/* translators: %s: image file name. */
@@ -384,8 +373,8 @@ $rkImageHasFilter = '' !== $filters['search'] || 'all' !== $filters['status'];
 												?>
 											</label>
 											<input type="checkbox" id="rk-image-<?php echo esc_attr( (string) $rowItem['id'] ); ?>" name="image_ids[]" value="<?php echo esc_attr( (string) $rowItem['id'] ); ?>" class="rk-image-row-check" />
-										</th>
-										<td class="rk-image-cell-main">
+										</td>
+										<th scope="row" class="rk-image-cell-main">
 											<div class="rk-image-identity">
 												<?php if ( '' !== $rowItem['thumb'] ) : ?>
 													<img class="rk-image-thumb" src="<?php echo esc_url( $rowItem['thumb'] ); ?>" alt="" width="44" height="44" loading="lazy" />
@@ -401,7 +390,7 @@ $rkImageHasFilter = '' !== $filters['search'] || 'all' !== $filters['status'];
 													<?php endif; ?>
 												</div>
 											</div>
-										</td>
+										</th>
 										<td class="rk-image-cell-alt">
 											<?php if ( '' !== $rowItem['alt'] ) : ?>
 												<span class="rk-ui-pill rk-ui-pill-success"><?php echo esc_html__( 'Present', 'rankkernel' ); ?></span>

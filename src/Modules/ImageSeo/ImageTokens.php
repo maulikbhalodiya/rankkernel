@@ -36,12 +36,12 @@ final class ImageTokens {
 	/**
 	 * Placeholder pattern.
 	 *
-	 * Deliberately wider than the supported list: any %%...%% run is
-	 * matched, including uppercase and padded forms, so a token can
-	 * never survive rendering as literal text. Matching is
-	 * case-insensitive and tolerant of inner spaces.
+	 * Deliberately wider than the supported list: every %%...%% run is
+	 * matched, including uppercase, padded, hyphenated and multi-word
+	 * forms, so a token can never survive rendering as literal text.
+	 * Names are compared after trim and lowercase.
 	 */
-	private const TOKEN_PATTERN = '/%%\s*([A-Za-z0-9_]+)\s*%%/';
+	private const TOKEN_PATTERN = '/%%([^%]*)%%/';
 
 	/**
 	 * Maximum resolved output length in characters.
@@ -64,10 +64,14 @@ final class ImageTokens {
 		$unknown = [];
 
 		foreach ( $matches[1] as $token ) {
-			$normalized = strtolower( $token );
+			$normalized = strtolower( trim( $token ) );
 
-			if ( ! in_array( $normalized, self::SUPPORTED, true ) && ! in_array( $token, $unknown, true ) ) {
-				$unknown[] = $token;
+			if ( '' === $normalized ) {
+				continue;
+			}
+
+			if ( ! in_array( $normalized, self::SUPPORTED, true ) && ! in_array( $normalized, $unknown, true ) ) {
+				$unknown[] = $normalized;
 			}
 		}
 
@@ -130,7 +134,7 @@ final class ImageTokens {
 		$resolved = preg_replace_callback(
 			self::TOKEN_PATTERN,
 			static function ( array $matches ) use ( $map ): string {
-				$token = strtolower( $matches[1] );
+				$token = strtolower( trim( $matches[1] ) );
 
 				return $map[ $token ] ?? '';
 			},

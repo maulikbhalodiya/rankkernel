@@ -66,11 +66,10 @@ final class ImageSeoSettingsTest extends TestCase {
 	public function test_defaults_keep_automation_off(): void {
 		$this->assertSame(
 			[
-				'runtime_alt'     => false,
-				'alt_template'    => '%%image_filename%%',
-				'runtime_title'   => false,
-				'title_template'  => '%%image_title%%',
-				'bulk_batch_size' => 50,
+				'runtime_alt'    => false,
+				'alt_template'   => '%%image_filename%%',
+				'runtime_title'  => false,
+				'title_template' => '%%image_title%%',
 			],
 			ImageSeoSettings::defaults()
 		);
@@ -155,11 +154,10 @@ final class ImageSeoSettingsTest extends TestCase {
 			[],
 			$settings->validate(
 				[
-					'runtime_alt'     => true,
-					'alt_template'    => '%%image_filename%%',
-					'runtime_title'   => false,
-					'title_template'  => '%%image_title%%',
-					'bulk_batch_size' => 25,
+					'runtime_alt'    => true,
+					'alt_template'   => '%%image_filename%%',
+					'runtime_title'  => false,
+					'title_template' => '%%image_title%%',
 				]
 			)
 		);
@@ -179,9 +177,6 @@ final class ImageSeoSettingsTest extends TestCase {
 		$this->assertNotSame( [], $settings->validate( [ 'alt_template' => 42 ] ) );
 		$this->assertNotSame( [], $settings->validate( [ 'alt_template' => '%%nope%%' ] ) );
 		$this->assertNotSame( [], $settings->validate( [ 'alt_template' => str_repeat( 'x', 201 ) ] ) );
-		$this->assertNotSame( [], $settings->validate( [ 'bulk_batch_size' => 0 ] ) );
-		$this->assertNotSame( [], $settings->validate( [ 'bulk_batch_size' => 101 ] ) );
-		$this->assertNotSame( [], $settings->validate( [ 'bulk_batch_size' => 'many' ] ) );
 	}
 
 	/**
@@ -202,10 +197,9 @@ final class ImageSeoSettingsTest extends TestCase {
 		$this->assertTrue(
 			$settings->set(
 				[
-					'runtime_alt'     => 1,
-					'alt_template'    => '%%image_filename%%',
-					'evil_key'        => 'x',
-					'bulk_batch_size' => '25',
+					'runtime_alt'  => 1,
+					'alt_template' => '%%image_filename%%',
+					'evil_key'     => 'x',
 				]
 			)
 		);
@@ -213,7 +207,6 @@ final class ImageSeoSettingsTest extends TestCase {
 		$stored = $this->options[ ImageSeoSettings::OPTION ];
 
 		$this->assertTrue( $stored['runtime_alt'] );
-		$this->assertSame( 25, $stored['bulk_batch_size'] );
 		$this->assertArrayNotHasKey( 'evil_key', $stored );
 	}
 
@@ -248,11 +241,36 @@ final class ImageSeoSettingsTest extends TestCase {
 
 		$settings = new ImageSeoSettings();
 
-		$this->assertTrue( $settings->set( [ 'bulk_batch_size' => 10 ] ) );
+		$this->assertTrue( $settings->set( [ 'alt_template' => '%%image_title%%' ] ) );
 
 		$stored = $this->options[ ImageSeoSettings::OPTION ];
 
 		$this->assertTrue( $stored['runtime_alt'] );
-		$this->assertSame( 10, $stored['bulk_batch_size'] );
+		$this->assertSame( '%%image_title%%', $stored['alt_template'] );
+	}
+
+	/**
+	 * Test a tampered non-string template fails closed on read.
+	 */
+	public function test_non_string_template_fails_closed_on_read(): void {
+		$this->options[ ImageSeoSettings::OPTION ] = [
+			'runtime_alt'  => true,
+			'alt_template' => [ 'not', 'a', 'string' ],
+		];
+
+		$settings = new ImageSeoSettings();
+
+		$this->assertSame( '', $settings->get( 'alt_template' ) );
+		$this->assertFalse( $settings->isAltAutomationOn() );
+	}
+
+	/**
+	 * Test the removed batch-size key is not persisted.
+	 */
+	public function test_removed_batch_size_key_is_dropped(): void {
+		$settings = new ImageSeoSettings();
+
+		$this->assertFalse( $settings->set( [ 'bulk_batch_size' => 10 ] ) );
+		$this->assertSame( [], $this->options );
 	}
 }

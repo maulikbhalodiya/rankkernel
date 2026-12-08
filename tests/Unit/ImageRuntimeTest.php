@@ -117,6 +117,7 @@ final class ImageRuntimeTest extends TestCase {
 					'ID'             => $id,
 					'post_title'     => $this->titles[ $id ],
 					'post_type'      => 'attachment',
+					'post_status'    => 'inherit',
 					'post_mime_type' => $this->types[ $id ] ?? 'image/jpeg',
 				];
 			}
@@ -334,7 +335,7 @@ final class ImageRuntimeTest extends TestCase {
 			]
 		);
 
-		$out = $runtime->filterHtml( '<img class="wp-image-31" src="https://example.com/uploads/renamed.jpg" />' );
+		$out = $runtime->filterHtml( '<img class="wp-image-31" src="https://example.com/uploads/2026/12/renamed.jpg" />' );
 
 		$this->assertStringContainsString( 'alt="Class Title"', $out );
 	}
@@ -536,7 +537,7 @@ final class ImageRuntimeTest extends TestCase {
 			]
 		);
 
-		$out = $runtime->filterHtml( '<img class="wp-image-41" src="https://example.com/uploads/renamed.jpg" />' );
+		$out = $runtime->filterHtml( '<img class="wp-image-41" src="https://example.com/uploads/2026/12/renamed.jpg" />' );
 
 		$this->assertStringNotContainsString( 'Alt of a different image', $out );
 		$this->assertStringNotContainsString( 'Different title', $out );
@@ -551,10 +552,10 @@ final class ImageRuntimeTest extends TestCase {
 		$this->types[42] = 'image/jpeg';
 		$this->files[42] = '2026/12/wrong.png';
 
-		$this->alts[43]                                        = 'Alt of the right image';
-		$this->types[43]                                       = 'image/jpeg';
-		$this->files[43]                                       = '2026/12/right.jpg';
-		$this->urlIds['https://example.com/uploads/right.jpg'] = 43;
+		$this->alts[43]  = 'Alt of the right image';
+		$this->types[43] = 'image/jpeg';
+		$this->files[43] = '2026/12/right.jpg';
+		$this->urlIds['https://example.com/uploads/2026/12/right.jpg'] = 43;
 
 		$runtime = $this->runtime(
 			[
@@ -563,7 +564,7 @@ final class ImageRuntimeTest extends TestCase {
 			]
 		);
 
-		$out = $runtime->filterHtml( '<img class="wp-image-42" src="https://example.com/uploads/right.jpg" />' );
+		$out = $runtime->filterHtml( '<img class="wp-image-42" src="https://example.com/uploads/2026/12/right.jpg" />' );
 
 		$this->assertStringContainsString( 'alt="Alt of the right image"', $out );
 		$this->assertStringNotContainsString( 'Alt of the wrong image', $out );
@@ -841,5 +842,30 @@ final class ImageRuntimeTest extends TestCase {
 
 		$this->assertStringNotContainsString( 'Local private wording', $out );
 		$this->assertStringContainsString( 'alt="lake"', $out );
+	}
+
+	/**
+	 * Test the title template controls title text, not the stored alt.
+	 */
+	public function test_title_uses_its_template_not_stored_alt(): void {
+		$this->alts[60]   = 'Stored alt wording';
+		$this->titles[60] = 'Attachment Title';
+		$this->types[60]  = 'image/jpeg';
+		$this->files[60]  = '2026/12/lake.jpg';
+		$this->urlIds['https://example.com/uploads/2026/12/lake.jpg'] = 60;
+
+		$runtime = $this->runtime(
+			[
+				'runtime_alt'    => false,
+				'alt_template'   => '%%image_filename%%',
+				'runtime_title'  => true,
+				'title_template' => '%%image_title%%',
+			]
+		);
+
+		$out = $runtime->filterHtml( '<img src="https://example.com/uploads/2026/12/lake.jpg" />' );
+
+		$this->assertStringContainsString( 'title="Attachment Title"', $out );
+		$this->assertStringNotContainsString( 'Stored alt wording', $out );
 	}
 }

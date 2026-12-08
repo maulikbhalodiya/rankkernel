@@ -100,6 +100,13 @@ final class ImageRuntime {
 	private array $classTrusted = [];
 
 	/**
+	 * Hosts that can hold a local attachment, resolved once per request.
+	 *
+	 * @var string[]|null
+	 */
+	private ?array $localHosts = null;
+
+	/**
 	 * Constructor.
 	 *
 	 * @param ImageSeoSettings|null $settings Settings store.
@@ -340,11 +347,16 @@ final class ImageRuntime {
 	 * @return bool True when the tag was modified.
 	 */
 	private function fillTag( \WP_HTML_Tag_Processor $tags, bool $altOn, bool $titleOn, bool $interactive = false, string $postTitle = '' ): bool {
-		if ( $this->isExcludedTag( $tags ) ) {
+		// Any alt value, including an empty one, means the image is either
+		// described or deliberately decorative. Nothing is filled and no
+		// title is invented, so the rest of the work is skipped entirely.
+		if ( null !== $tags->get_attribute( 'alt' ) ) {
 			return false;
 		}
 
-		$altPresent = null !== $tags->get_attribute( 'alt' );
+		if ( $this->isExcludedTag( $tags ) ) {
+			return false;
+		}
 
 		$src = $tags->get_attribute( 'src' );
 
@@ -361,7 +373,7 @@ final class ImageRuntime {
 
 		$modified = false;
 
-		if ( $altOn && ! $altPresent ) {
+		if ( $altOn ) {
 			$text = $this->buildText( 'alt_template', $src, $classId, $postTitle );
 
 			if ( '' !== $text ) {
@@ -373,7 +385,7 @@ final class ImageRuntime {
 		// A title is never invented for an image that already carries alt text.
 		// Empty alt is the author's decorative signal, and a title would make
 		// screen readers announce an image that was deliberately silenced.
-		if ( $titleOn && ! $interactive && ! $altPresent && null === $tags->get_attribute( 'title' ) ) {
+		if ( $titleOn && ! $interactive && null === $tags->get_attribute( 'title' ) ) {
 			$text = $this->buildText( 'title_template', $src, $classId, $postTitle );
 
 			if ( '' !== $text ) {
@@ -482,7 +494,10 @@ final class ImageRuntime {
 	private function buildText( string $templateKey, string $src, int $classId = 0, string $postTitle = '' ): string {
 		$attachmentId = $classId > 0 ? $this->resolveClassId( $classId, $src ) : $this->resolveAttachmentId( $src );
 
-		if ( $attachmentId > 0 ) {
+		// Stored alt text is the author's own description, so it wins for the
+		// alt attribute. It must not be reused for title: that attribute is
+		// controlled by its own template.
+		if ( 'alt_template' === $templateKey && $attachmentId > 0 ) {
 			$stored = $this->storedAlt( $attachmentId );
 
 			if ( '' !== $stored ) {
@@ -499,7 +514,7 @@ final class ImageRuntime {
 		return ImageTokens::render(
 			$template,
 			[
-				'filename'   => $this->basenameNoExt( $src ),
+				'filename'   => $src,
 				'title'      => $attachmentId > 0 ? $this->attachmentTitle( $attachmentId ) : '',
 				'post_title' => $postTitle,
 				'sitename'   => function_exists( 'get_bloginfo' ) ? (string) get_bloginfo( 'name' ) : '',
@@ -520,7 +535,11 @@ final class ImageRuntime {
 
 		$post = get_post( $attachmentId );
 
-		return is_object( $post ) && 'attachment' === (string) $post->post_type;
+		if ( ! is_object( $post ) ) {
+			return false;
+		}
+
+		return 'attachment' === (string) $post->post_type && in_array( (string) $post->post_status, [ 'inherit', 'private' ], true );
 	}
 
 	/**
@@ -550,6 +569,47 @@ final class ImageRuntime {
 	}
 
 	/**
+	 * Hosts that can hold a local attachment.
+	 *
+	 * @return string[] Lowercase hosts, empty when nothing could be resolved.
+	 */
+	private function localHosts(): array {
+		if ( null !== $this->localHosts ) {
+			return $this->localHosts;
+		}
+
+		$allowed = [];
+
+		foreach ( [ 'home_url', 'site_url' ] as $function ) {
+			if ( ! function_exists( $function ) || ! function_exists( 'wp_parse_url' ) ) {
+				continue;
+			}
+
+			$candidate = wp_parse_url( (string) $function(), PHP_URL_HOST );
+
+			if ( is_string( $candidate ) && '' !== $candidate ) {
+				$allowed[] = strtolower( $candidate );
+			}
+		}
+
+		if ( function_exists( 'wp_get_upload_dir' ) && function_exists( 'wp_parse_url' ) ) {
+			$uploads = wp_get_upload_dir();
+
+			if ( is_array( $uploads ) && isset( $uploads['baseurl'] ) && is_string( $uploads['baseurl'] ) ) {
+				$candidate = wp_parse_url( $uploads['baseurl'], PHP_URL_HOST );
+
+				if ( is_string( $candidate ) && '' !== $candidate ) {
+					$allowed[] = strtolower( $candidate );
+				}
+			}
+		}
+
+		$this->localHosts = array_values( array_unique( $allowed ) );
+
+		return $this->localHosts;
+	}
+
+	/**
 	 * Whether a claimed attachment id really owns this image source.
 	 *
 	 * Compares the stored file name with the source basename, ignoring
@@ -571,6 +631,16 @@ final class ImageRuntime {
 		$file = get_post_meta( $attachmentId, '_wp_attached_file', true );
 
 		if ( ! is_string( $file ) || '' === $file ) {
+			return false;
+		}
+
+		$storedPath = strtolower( (string) strtok( $file, '?#' ) );
+		$storedDir  = dirname( $storedPath );
+		$srcPath    = strtolower( (string) strtok( $src, '?#' ) );
+
+		// A same-named file in a different uploads folder is a different
+		// image, so the stored directory must appear in the source path.
+		if ( '.' !== $storedDir && '' !== $storedDir && ! str_contains( $srcPath, '/' . $storedDir . '/' ) ) {
 			return false;
 		}
 
@@ -647,34 +717,9 @@ final class ImageRuntime {
 			return true;
 		}
 
-		$host    = strtolower( $host );
-		$allowed = [];
+		$allowed = $this->localHosts();
 
-		foreach ( [ 'home_url', 'site_url' ] as $function ) {
-			if ( ! function_exists( $function ) ) {
-				continue;
-			}
-
-			$candidate = wp_parse_url( (string) $function(), PHP_URL_HOST );
-
-			if ( is_string( $candidate ) && '' !== $candidate ) {
-				$allowed[] = strtolower( $candidate );
-			}
-		}
-
-		if ( function_exists( 'wp_get_upload_dir' ) ) {
-			$uploads = wp_get_upload_dir();
-
-			if ( is_array( $uploads ) && isset( $uploads['baseurl'] ) && is_string( $uploads['baseurl'] ) ) {
-				$candidate = wp_parse_url( $uploads['baseurl'], PHP_URL_HOST );
-
-				if ( is_string( $candidate ) && '' !== $candidate ) {
-					$allowed[] = strtolower( $candidate );
-				}
-			}
-		}
-
-		return [] === $allowed || in_array( $host, $allowed, true );
+		return [] === $allowed || in_array( strtolower( $host ), $allowed, true );
 	}
 
 	/**
@@ -711,15 +756,5 @@ final class ImageRuntime {
 		}
 
 		return ImageTokens::cleanText( (string) $post->post_title );
-	}
-
-	/**
-	 * Strip the URL basename down to its stem.
-	 *
-	 * @param string $src Image URL.
-	 * @return string Stem, possibly empty.
-	 */
-	private function basenameNoExt( string $src ): string {
-		return ImageTokens::fileStem( $src );
 	}
 }

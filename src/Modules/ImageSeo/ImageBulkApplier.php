@@ -100,26 +100,27 @@ final class ImageBulkApplier {
 		}
 
 		foreach ( $clean as $id ) {
-			if ( ! $this->canEdit( $userId, $id ) ) {
-				$items[] = $this->skippedItem( $id, '', 'denied' );
-				continue;
-			}
-
 			$row = $this->inventory->rowFor( $id );
 
 			if ( null === $row ) {
-				$items[] = $this->skippedItem( $id, '', 'deleted' );
+				$items[] = $this->skippedItem( $id, '', $this->attachmentExists( $id ) ? 'ineligible' : 'deleted' );
+				continue;
+			}
+
+			if ( ! $this->canEdit( $userId, $id ) ) {
+				$items[] = $this->skippedItem( $id, $row['filename'], 'denied' );
 				continue;
 			}
 
 			if ( '' !== $row['alt'] ) {
 				$items[] = [
-					'id'        => $id,
-					'filename'  => $row['filename'],
-					'current'   => $row['alt'],
-					'suggested' => $row['alt'],
-					'source'    => 'existing',
-					'editable'  => true,
+					'id'         => $id,
+					'filename'   => $row['filename'],
+					'current'    => $row['alt'],
+					'alt_status' => $row['alt_status'],
+					'suggested'  => $row['alt'],
+					'source'     => 'existing',
+					'editable'   => true,
 				];
 				continue;
 			}
@@ -130,12 +131,13 @@ final class ImageBulkApplier {
 			// replacement for that row by hand.
 			if ( 'empty' === $row['alt_status'] ) {
 				$items[] = [
-					'id'        => $id,
-					'filename'  => $row['filename'],
-					'current'   => '',
-					'suggested' => '',
-					'source'    => 'empty',
-					'editable'  => true,
+					'id'         => $id,
+					'filename'   => $row['filename'],
+					'current'    => '',
+					'alt_status' => $row['alt_status'],
+					'suggested'  => '',
+					'source'     => 'empty',
+					'editable'   => true,
 				];
 				continue;
 			}
@@ -143,12 +145,13 @@ final class ImageBulkApplier {
 			$suggestion = $this->suggestFor( $id, $row );
 
 			$items[] = [
-				'id'        => $id,
-				'filename'  => $row['filename'],
-				'current'   => '',
-				'suggested' => $suggestion['text'],
-				'source'    => $suggestion['source'],
-				'editable'  => true,
+				'id'         => $id,
+				'filename'   => $row['filename'],
+				'current'    => '',
+				'alt_status' => $row['alt_status'],
+				'suggested'  => $suggestion['text'],
+				'source'     => $suggestion['source'],
+				'editable'   => true,
 			];
 		}
 
@@ -159,9 +162,10 @@ final class ImageBulkApplier {
 
 		foreach ( $items as $item ) {
 			$payload['items'][ (int) $item['id'] ] = [
-				'current'   => (string) $item['current'],
-				'suggested' => (string) $item['suggested'],
-				'source'    => (string) $item['source'],
+				'current'    => (string) $item['current'],
+				'suggested'  => (string) $item['suggested'],
+				'source'     => (string) $item['source'],
+				'alt_status' => (string) ( $item['alt_status'] ?? '' ),
 			];
 		}
 
@@ -263,14 +267,6 @@ final class ImageBulkApplier {
 
 			$proposed = isset( $item['alt'] ) && is_string( $item['alt'] ) ? trim( $item['alt'] ) : '';
 
-			if ( ! $this->canEdit( $userId, $id ) ) {
-				$result['skipped'][] = [
-					'id'     => $id,
-					'reason' => 'denied',
-				];
-				continue;
-			}
-
 			$row = $this->inventory->rowFor( $id );
 
 			if ( null === $row ) {
@@ -281,9 +277,22 @@ final class ImageBulkApplier {
 				continue;
 			}
 
-			$current = $row['alt'];
+			if ( ! $this->canEdit( $userId, $id ) ) {
+				$result['skipped'][] = [
+					'id'     => $id,
+					'reason' => 'denied',
+				];
+				continue;
+			}
 
-			if ( $current !== $preview[ $id ]['current'] ) {
+			$current         = $row['alt'];
+			$previewedStatus = $preview[ $id ]['alt_status'];
+
+			// The value alone is not enough: a missing row and an explicit
+			// empty row both read as ''. Comparing the recorded status too
+			// stops a typed value from overwriting a decorative marker that
+			// appeared after the preview.
+			if ( $current !== $preview[ $id ]['current'] || ( '' !== $previewedStatus && $row['alt_status'] !== $previewedStatus ) ) {
 				$result['skipped'][] = [
 					'id'     => $id,
 					'reason' => 'changed',
@@ -342,7 +351,7 @@ final class ImageBulkApplier {
 		}
 
 		$context = [
-			'filename' => $this->basenameNoExt( $row['filename'] ),
+			'filename' => $row['filename'],
 			'title'    => $row['title'],
 		];
 
@@ -374,7 +383,7 @@ final class ImageBulkApplier {
 		if ( '' !== $title && ! ImageTokens::looksMeaningless( $title ) ) {
 			return [
 				'text'   => $title,
-				'source' => 'fallback',
+				'source' => 'fallback_title',
 			];
 		}
 
@@ -383,7 +392,7 @@ final class ImageBulkApplier {
 		if ( '' !== $file ) {
 			return [
 				'text'   => $file,
-				'source' => 'fallback',
+				'source' => 'fallback_filename',
 			];
 		}
 
@@ -411,15 +420,6 @@ final class ImageBulkApplier {
 		return 'template';
 	}
 
-	/**
-	 * Strip a file name or path down to its stem.
-	 *
-	 * @param string $filename File name or path.
-	 * @return string Stem, possibly empty.
-	 */
-	private function basenameNoExt( string $filename ): string {
-		return ImageTokens::fileStem( $filename );
-	}
 
 	/**
 	 * Get the parent post title for context, empty when unavailable.
@@ -478,12 +478,13 @@ final class ImageBulkApplier {
 	 */
 	private function skippedItem( int $id, string $filename, string $reason ): array {
 		return [
-			'id'        => $id,
-			'filename'  => $filename,
-			'current'   => '',
-			'suggested' => '',
-			'source'    => $reason,
-			'editable'  => false,
+			'id'         => $id,
+			'filename'   => $filename,
+			'current'    => '',
+			'alt_status' => 'missing',
+			'suggested'  => '',
+			'source'     => $reason,
+			'editable'   => false,
 		];
 	}
 
@@ -538,7 +539,7 @@ final class ImageBulkApplier {
 	 * Read and validate the stored preview for a user.
 	 *
 	 * @param int $userId User id.
-	 * @return array<int, array{current: string, suggested: string}>|null Preview items keyed by id, or null.
+	 * @return array<int, array{current: string, suggested: string, source: string, alt_status: string}>|null Preview items keyed by id, or null.
 	 */
 	private function readPreview( int $userId ): ?array {
 		if ( '' === $this->previewKey( $userId ) || ! function_exists( 'get_transient' ) ) {
@@ -561,9 +562,10 @@ final class ImageBulkApplier {
 			}
 
 			$items[ $id ] = [
-				'current'   => isset( $entry['current'] ) && is_string( $entry['current'] ) ? $entry['current'] : '',
-				'suggested' => isset( $entry['suggested'] ) && is_string( $entry['suggested'] ) ? $entry['suggested'] : '',
-				'source'    => isset( $entry['source'] ) && is_string( $entry['source'] ) ? $entry['source'] : '',
+				'current'    => isset( $entry['current'] ) && is_string( $entry['current'] ) ? $entry['current'] : '',
+				'suggested'  => isset( $entry['suggested'] ) && is_string( $entry['suggested'] ) ? $entry['suggested'] : '',
+				'source'     => isset( $entry['source'] ) && is_string( $entry['source'] ) ? $entry['source'] : '',
+				'alt_status' => isset( $entry['alt_status'] ) && is_string( $entry['alt_status'] ) ? $entry['alt_status'] : '',
 			];
 		}
 

@@ -41,15 +41,15 @@ final class ImageSeoModuleTest extends TestCase {
 		Functions\when( '__' )->alias( static fn ( string $v ): string => $v );
 		Functions\when( 'wp_strip_all_tags' )->alias( static fn ( string $v ): string => strip_tags( $v ) ); // phpcs:ignore WordPress.WP.AlternativeFunctions.strip_tags_strip_tags -- test stub mirrors wp_strip_all_tags.
 		Functions\when( 'update_option' )->justReturn( true );
-			Functions\when( 'get_option' )->alias(
-				function ( string $key, mixed $fallback = false ): mixed {
-					if ( 'rankkernel_modules' === $key && isset( $GLOBALS['rk_modules_map'] ) && is_array( $GLOBALS['rk_modules_map'] ) ) {
-						return $GLOBALS['rk_modules_map'];
-					}
-
-					return $fallback;
+		Functions\when( 'get_option' )->alias(
+			function ( string $key, mixed $fallback = false ): mixed {
+				if ( 'rankkernel_modules' === $key && isset( $GLOBALS['rk_modules_map'] ) && is_array( $GLOBALS['rk_modules_map'] ) ) {
+					return $GLOBALS['rk_modules_map'];
 				}
-			);
+
+				return $fallback;
+			}
+		);
 		Functions\when( 'add_action' )->justReturn( true );
 		Functions\when( 'add_filter' )->alias(
 			function ( string $hook ): bool {

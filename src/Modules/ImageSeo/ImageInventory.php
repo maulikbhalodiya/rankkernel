@@ -78,9 +78,14 @@ final class ImageInventory {
 		$where = "p.post_type = 'attachment' AND p.post_mime_type LIKE 'image/%' AND p.post_status IN ( 'inherit', 'private' )";
 		$args  = [];
 
+		// WP_Query's 's' searches title, excerpt and content, so the header
+		// must search the same three fields or the counts and rows diverge.
 		if ( '' !== $search && method_exists( $this->db, 'prepare' ) && method_exists( $this->db, 'esc_like' ) ) {
-			$where .= ' AND p.post_title LIKE %s';
-			$args[] = '%' . $this->db->esc_like( $search ) . '%';
+			$like   = '%' . $this->db->esc_like( $search ) . '%';
+			$where .= ' AND ( p.post_title LIKE %s OR p.post_excerpt LIKE %s OR p.post_content LIKE %s )';
+			$args[] = $like;
+			$args[] = $like;
+			$args[] = $like;
 		}
 
 		$sql = 'SELECT per_post.st AS st, COUNT(*) AS c FROM ('

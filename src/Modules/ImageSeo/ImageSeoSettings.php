@@ -41,7 +41,6 @@ final class ImageSeoSettings {
 		'alt_template',
 		'runtime_title',
 		'title_template',
-		'bulk_batch_size',
 	];
 
 	/**
@@ -61,11 +60,10 @@ final class ImageSeoSettings {
 	 */
 	public static function defaults(): array {
 		return [
-			'runtime_alt'     => false,
-			'alt_template'    => '%%image_filename%%',
-			'runtime_title'   => false,
-			'title_template'  => '%%image_title%%',
-			'bulk_batch_size' => 50,
+			'runtime_alt'    => false,
+			'alt_template'   => '%%image_filename%%',
+			'runtime_title'  => false,
+			'title_template' => '%%image_title%%',
 		];
 	}
 
@@ -102,7 +100,18 @@ final class ImageSeoSettings {
 			$stored = [];
 		}
 
-		$this->cache = array_merge( self::defaults(), $stored );
+		$defaults = self::defaults();
+		$merged   = array_merge( $defaults, $stored );
+
+		// Normalize on read as well as on write: a tampered or imported row
+		// must never reach a call site as an array or an enabled-looking
+		// string. Unknown keys are dropped.
+		$this->cache = [
+			'runtime_alt'    => true === self::normalizeBool( $merged['runtime_alt'] ?? null ),
+			'alt_template'   => is_string( $merged['alt_template'] ?? null ) ? $merged['alt_template'] : '',
+			'runtime_title'  => true === self::normalizeBool( $merged['runtime_title'] ?? null ),
+			'title_template' => is_string( $merged['title_template'] ?? null ) ? $merged['title_template'] : '',
+		];
 
 		return $this->cache;
 	}
@@ -258,18 +267,6 @@ final class ImageSeoSettings {
 			return null;
 		}
 
-		if ( 'bulk_batch_size' === $key ) {
-			if ( ! is_numeric( $value ) || (int) $value < 1 || (int) $value > 100 ) {
-				return sprintf(
-					/* translators: %s: setting name. */
-					__( 'Image SEO setting %s must be between 1 and 100.', 'rankkernel' ),
-					$key
-				);
-			}
-
-			return null;
-		}
-
 		return null;
 	}
 
@@ -303,20 +300,6 @@ final class ImageSeoSettings {
 			}
 
 			return $clean;
-		}
-
-		if ( 'bulk_batch_size' === $key ) {
-			if ( ! is_numeric( $value ) ) {
-				return null;
-			}
-
-			$size = (int) $value;
-
-			if ( $size < 1 || $size > 100 ) {
-				return null;
-			}
-
-			return $size;
 		}
 
 		return null;

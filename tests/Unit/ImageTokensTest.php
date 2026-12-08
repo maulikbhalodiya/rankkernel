@@ -262,14 +262,20 @@ final class ImageTokensTest extends TestCase {
 	public function test_unknown_token_never_leaks(): void {
 		$this->assertSame( '', ImageTokens::render( '%%NOT_A_TOKEN%%', [] ) );
 		$this->assertSame( '', ImageTokens::render( '%% image_1 %%', [] ) );
+		$this->assertSame( '', ImageTokens::render( '%%image-title%%', [] ) );
+		$this->assertSame( '', ImageTokens::render( '%%image filename%%', [] ) );
+		$this->assertSame( '', ImageTokens::render( '%%%%', [] ) );
+		$this->assertSame( 'value', ImageTokens::render( '%%image_title%%', [ 'title' => 'value' ] ) );
 	}
 
 	/**
 	 * Test uppercase and padded unknown names are reported on save.
 	 */
 	public function test_unknown_tokens_catch_uppercase_and_spacing(): void {
-		$this->assertSame( [ 'IMAGE_CAPTION' ], ImageTokens::unknownTokens( '%%IMAGE_CAPTION%%' ) );
+		$this->assertSame( [ 'image_caption' ], ImageTokens::unknownTokens( '%%IMAGE_CAPTION%%' ) );
 		$this->assertSame( [ 'image_caption' ], ImageTokens::unknownTokens( '%% image_caption %%' ) );
+		$this->assertSame( [ 'image-title' ], ImageTokens::unknownTokens( '%%image-title%%' ) );
+		$this->assertSame( [ 'image filename' ], ImageTokens::unknownTokens( '%%image filename%%' ) );
 		$this->assertSame( [], ImageTokens::unknownTokens( '%%IMAGE_FILENAME%%' ) );
 	}
 }

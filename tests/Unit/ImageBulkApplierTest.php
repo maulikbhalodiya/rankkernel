@@ -482,7 +482,7 @@ final class ImageBulkApplierTest extends TestCase {
 		$result = $this->applier()->preview( [ 21 ], $this->userId );
 
 		$this->assertSame( 'Harbor at dawn', $result['items'][0]['suggested'] );
-		$this->assertSame( 'fallback', $result['items'][0]['source'] );
+		$this->assertSame( 'fallback_title', $result['items'][0]['source'] );
 	}
 
 	/**
@@ -549,5 +549,44 @@ final class ImageBulkApplierTest extends TestCase {
 
 		$this->assertSame( '', $preview['key'] );
 		$this->assertNotSame( [], $preview['errors'] );
+	}
+
+	/**
+	 * Test a deleted id is reported as deleted, never as denied.
+	 */
+	public function test_deleted_id_is_reported_as_deleted(): void {
+		$preview = $this->applier()->preview( [ 99 ], $this->userId );
+
+		$this->assertSame( 'deleted', $preview['items'][0]['source'] );
+		$this->assertFalse( $preview['items'][0]['editable'] );
+	}
+
+	/**
+	 * Test a missing row that becomes explicitly empty is reported changed.
+	 *
+	 * The value alone is unchanged (both read as ''), so the recorded
+	 * status is what protects the newly deliberate decorative marker.
+	 */
+	public function test_status_change_to_explicit_empty_is_reported_changed(): void {
+		$this->addAttachment( 33, null );
+
+		$applier = $this->applier();
+		$applier->preview( [ 33 ], $this->userId );
+
+		$this->meta[33]['_wp_attachment_image_alt'] = '';
+
+		$result = $applier->apply(
+			[
+				[
+					'id'  => 33,
+					'alt' => 'Typed value',
+				],
+			],
+			$this->userId
+		);
+
+		$this->assertSame( [], $result['applied'] );
+		$this->assertSame( 'changed', $result['skipped'][0]['reason'] );
+		$this->assertSame( '', $this->meta[33]['_wp_attachment_image_alt'] );
 	}
 }

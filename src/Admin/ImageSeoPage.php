@@ -159,9 +159,11 @@ final class ImageSeoPage {
 
 		$version = Plugin::version();
 
-		$css = plugins_url( 'assets/css/image-seo-admin.css', (string) RANKKERNEL_FILE );
-		wp_register_style( 'rankkernel-image-seo-admin', $css, [ AdminStyles::TOKEN_HANDLE, AdminStyles::UI_HANDLE ], $version );
-		wp_enqueue_style( 'rankkernel-image-seo-admin' );
+		if ( function_exists( 'wp_register_style' ) && function_exists( 'wp_enqueue_style' ) ) {
+			$css = plugins_url( 'assets/css/image-seo-admin.css', (string) RANKKERNEL_FILE );
+			wp_register_style( 'rankkernel-image-seo-admin', $css, [ AdminStyles::TOKEN_HANDLE, AdminStyles::UI_HANDLE ], $version );
+			wp_enqueue_style( 'rankkernel-image-seo-admin' );
+		}
 
 		if ( ! function_exists( 'wp_register_script' ) ) {
 			return;
@@ -209,7 +211,19 @@ final class ImageSeoPage {
 				$noticeWarning = $this->partialMessage();
 				break;
 			case 'none_applied':
-				$noticeWarning = __( 'No changes were applied. Nothing was written.', 'rankkernel' );
+				$unchangedCount = $this->queryCount( 'rk_unchanged' );
+				$failedCount    = $this->queryCount( 'rk_failed' );
+				$skippedCount   = $this->queryCount( 'rk_skipped' );
+
+				$noticeWarning = ( 0 === $unchangedCount && 0 === $failedCount )
+					? __( 'No changes were applied. Nothing was written.', 'rankkernel' )
+					: sprintf(
+						/* translators: 1: already correct count, 2: failed count, 3: skipped count. */
+						__( 'No changes were written: %1$d already correct, %2$d failed, %3$d skipped.', 'rankkernel' ),
+						$unchangedCount,
+						$failedCount,
+						$skippedCount
+					);
 				break;
 		}
 
@@ -232,7 +246,7 @@ final class ImageSeoPage {
 			$noticeError = $errorMessages[ $error ];
 		}
 
-		$settingsErrors = $this->readSettingsErrors();
+		$settingsErrors = 'save_failed' === $error ? $this->readSettingsErrors() : [];
 
 		$all             = $settings->all();
 		$runtimeAlt      = true === ImageSeoSettings::normalizeBool( $all['runtime_alt'] ?? null );
@@ -620,31 +634,72 @@ final class ImageSeoPage {
 	}
 
 	/**
-	 * Human label for a skip reason code.
+	 * Full sentence for one skip reason and count.
+	 *
+	 * Each sentence is a single translatable string with its own plural
+	 * forms, so translators can reorder the count and the reason instead
+	 * of stitching two fragments together.
 	 *
 	 * @param string $reason Reason code.
-	 * @return string Label.
+	 * @param int    $count  Number of images.
+	 * @return string Sentence.
 	 */
-	private function reasonLabel( string $reason ): string {
+	private function reasonSentence( string $reason, int $count ): string {
 		switch ( $reason ) {
 			case 'changed':
-				return __( 'changed in the media library after the preview', 'rankkernel' );
+				return sprintf(
+					/* translators: %d: number of images. */
+					_n( '%d image changed in the media library after the preview.', '%d images changed in the media library after the preview.', $count, 'rankkernel' ),
+					$count
+				);
 			case 'deleted':
-				return __( 'no longer exist', 'rankkernel' );
+				return sprintf(
+					/* translators: %d: number of images. */
+					_n( '%d image no longer exists.', '%d images no longer exist.', $count, 'rankkernel' ),
+					$count
+				);
 			case 'ineligible':
-				return __( 'no longer an image attachment', 'rankkernel' );
+				return sprintf(
+					/* translators: %d: number of images. */
+					_n( '%d image is no longer an image attachment.', '%d images are no longer image attachments.', $count, 'rankkernel' ),
+					$count
+				);
 			case 'denied':
-				return __( 'not editable by your account', 'rankkernel' );
+				return sprintf(
+					/* translators: %d: number of images. */
+					_n( '%d image is not editable by your account.', '%d images are not editable by your account.', $count, 'rankkernel' ),
+					$count
+				);
 			case 'empty':
-				return __( 'left without a proposed value', 'rankkernel' );
+				return sprintf(
+					/* translators: %d: number of images. */
+					_n( '%d image was left without a proposed value.', '%d images were left without a proposed value.', $count, 'rankkernel' ),
+					$count
+				);
 			case 'not_previewed':
-				return __( 'not part of the reviewed selection', 'rankkernel' );
+				return sprintf(
+					/* translators: %d: number of images. */
+					_n( '%d image was not part of the reviewed selection.', '%d images were not part of the reviewed selection.', $count, 'rankkernel' ),
+					$count
+				);
 			case 'preview_missing':
-				return __( 'have an expired or missing preview', 'rankkernel' );
+				return sprintf(
+					/* translators: %d: number of images. */
+					_n( '%d image had an expired or missing preview.', '%d images had an expired or missing preview.', $count, 'rankkernel' ),
+					$count
+				);
 			case 'preview_invalid':
-				return __( 'have a preview that could not be read', 'rankkernel' );
+				return sprintf(
+					/* translators: %d: number of images. */
+					_n( '%d image had a preview that could not be read.', '%d images had a preview that could not be read.', $count, 'rankkernel' ),
+					$count
+				);
 			default:
-				return __( 'skipped', 'rankkernel' );
+				return sprintf(
+					/* translators: %d: number of images. */
+					_n( '%d image was skipped.', '%d images were skipped.', $count, 'rankkernel' ),
+					$count
+				);
 		}
 	}
 
@@ -732,12 +787,20 @@ final class ImageSeoPage {
 				return __( 'Attachment title', 'rankkernel' );
 			case 'template':
 				return __( 'Template', 'rankkernel' );
-			case 'fallback':
-				return __( 'Title fallback', 'rankkernel' );
+			case 'fallback_title':
+				return __( 'Attachment title fallback', 'rankkernel' );
+			case 'fallback_filename':
+				return __( 'File name fallback', 'rankkernel' );
 			case 'existing':
 				return __( 'Kept existing text', 'rankkernel' );
 			case 'empty':
 				return __( 'Kept empty by default', 'rankkernel' );
+			case 'denied':
+				return __( 'Not editable by your account', 'rankkernel' );
+			case 'deleted':
+				return __( 'No longer exists', 'rankkernel' );
+			case 'ineligible':
+				return __( 'Not an image attachment', 'rankkernel' );
 			case 'manual':
 				return __( 'Needs manual review', 'rankkernel' );
 			default:
@@ -833,16 +896,13 @@ final class ImageSeoPage {
 	/**
 	 * Build the per-reason lines for the current notice.
 	 *
-	 * @return array<int, array{count: int, label: string}> Reason lines.
+	 * @return string[] Reason sentences.
 	 */
 	private function reasonLines(): array {
 		$lines = [];
 
 		foreach ( $this->readReasons() as $reason => $count ) {
-			$lines[] = [
-				'count' => $count,
-				'label' => $this->reasonLabel( $reason ),
-			];
+			$lines[] = $this->reasonSentence( $reason, $count );
 		}
 
 		return $lines;
