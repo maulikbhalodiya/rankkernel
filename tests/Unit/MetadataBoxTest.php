@@ -594,6 +594,72 @@ final class MetadataBoxTest extends TestCase {
 	}
 
 	/**
+	 * The localized taxonomies carry assigned terms for editors without live term reads.
+	 */
+	public function test_localized_taxonomies_include_assigned_terms(): void {
+		$this->storedMeta = [];
+
+		Functions\when( 'get_object_taxonomies' )->alias(
+			static fn ( string $postType ): array => 'post' === $postType ? [ 'category' ] : []
+		);
+		Functions\when( 'get_taxonomy' )->alias(
+			static function ( string $taxonomy ): mixed {
+				if ( 'category' !== $taxonomy ) {
+					return false;
+				}
+
+				$labels                = new \stdClass();
+				$labels->singular_name = 'Category';
+
+				$tax         = new \stdClass();
+				$tax->public = true;
+				$tax->labels = $labels;
+
+				return $tax;
+			}
+		);
+		Functions\when( 'get_the_terms' )->alias(
+			function ( int $postId, string $taxonomy ): mixed {
+				if ( 'category' !== $taxonomy ) {
+					return [];
+				}
+
+				$alpha          = new \stdClass();
+				$alpha->term_id = 5;
+				$alpha->name    = 'Alpha';
+
+				$beta          = new \stdClass();
+				$beta->term_id = 9;
+				$beta->name    = 'Beta';
+
+				return [ $alpha, $beta ];
+			}
+		);
+
+		$state = $this->newBox()->localizedState( 7 );
+
+		$this->assertArrayHasKey( 'primaryTerms', $state );
+		$this->assertNotSame( [], $state['primaryTerms']['taxonomies'] );
+
+		$category = $state['primaryTerms']['taxonomies'][0];
+
+		$this->assertSame( 'category', $category['slug'] );
+		$this->assertSame(
+			[
+				[
+					'id'   => 5,
+					'name' => 'Alpha',
+				],
+				[
+					'id'   => 9,
+					'name' => 'Beta',
+				],
+			],
+			$category['terms']
+		);
+	}
+
+	/**
 	 * A post the current user cannot edit never reaches the localized editor.
 	 */
 	public function test_localized_state_rejects_a_post_without_edit_capability(): void {

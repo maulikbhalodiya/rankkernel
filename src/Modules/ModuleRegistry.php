@@ -33,6 +33,7 @@ final class ModuleRegistry {
 		'instant-indexing' => 'Instant Indexing (IndexNow)',
 		'robots'           => 'Robots.txt & .htaccess',
 		'image-seo'        => 'Automatic image alt text and media library inventory.',
+		'elementor'        => 'Elementor editor SEO panel, analysis and sitemap images.',
 		'gutenberg'        => 'An editor sidebar with analysis and previews. Planned.',
 		'ai'               => 'Bring your own key AI tools. Planned.',
 		'headless'         => 'A read only REST payload for headless builds. Planned.',

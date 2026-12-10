@@ -61,10 +61,13 @@ final class AnalysisSaveHandler {
 	/**
 	 * Guard, then store the score for the saved row.
 	 *
-	 * @param int   $postId Current post id.
-	 * @param mixed $post   Current post object.
+	 * @param int         $postId       Current post id.
+	 * @param mixed       $post         Current post object.
+	 * @param string|null $htmlOverride Optional pre-rendered HTML, forwarded
+	 *                                  to the score service. Null reads the
+	 *                                  post row as before.
 	 */
-	public function handle( int $postId, mixed $post = null ): void {
+	public function handle( int $postId, mixed $post = null, ?string $htmlOverride = null ): void {
 		// The hook supplies the saved object, but the run re-reads the row
 		// through the score service, so this argument is deliberately unused.
 		unset( $post );
@@ -87,6 +90,6 @@ final class AnalysisSaveHandler {
 			return;
 		}
 
-		$this->score->store( $postId );
+		$this->score->store( $postId, $htmlOverride );
 	}
 }

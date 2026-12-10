@@ -1,0 +1,442 @@
+/**
+ * RankKernel SEO panel inside the Elementor editor.
+ *
+ * Every rule is scoped under `.rk-elementor` so nothing leaks onto the
+ * Elementor UI. Colours, spacing and radii consume the RankKernel design
+ * tokens from rankkernel-admin.css with Elementor panel fallbacks, the panel
+ * stays narrow safe, and dark surfaces follow both the OS preference and
+ * Elementor's ui-theme hooks.
+ */
+
+.rk-elementor {
+	min-width: 280px;
+	max-width: 100%;
+	box-sizing: border-box;
+	font-family: var(--rk-font-sans, var(--e-a-font-family, 'Inter', -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif));
+	font-size: var(--rk-font-size-sm, 13px);
+	line-height: var(--rk-line-height-normal, 1.5);
+	color: var(--rk-color-text, var(--e-a-color-txt));
+	background: var(--rk-color-surface, var(--e-a-bg-default));
+	border: 1px solid var(--rk-color-border, var(--e-a-border-color));
+	border-radius: var(--rk-radius-md, 6px);
+	padding: var(--rk-space-4, 16px);
+}
+
+.rk-elementor *,
+.rk-elementor *::before,
+.rk-elementor *::after {
+	box-sizing: border-box;
+}
+
+.rk-elementor .rk-el-sr {
+	position: absolute;
+	width: 1px;
+	height: 1px;
+	padding: 0;
+	margin: -1px;
+	overflow: hidden;
+	clip: rect(0, 0, 0, 0);
+	white-space: nowrap;
+	border: 0;
+}
+
+.rk-elementor .rk-el-head {
+	display: flex;
+	flex-direction: column;
+	gap: var(--rk-space-2, 8px);
+	margin-bottom: var(--rk-space-3, 12px);
+}
+
+.rk-elementor .rk-el-title {
+	font-size: var(--rk-font-size-md, 14px);
+	font-weight: 600;
+	margin: 0;
+	color: var(--rk-color-text, var(--e-a-color-txt));
+}
+
+.rk-elementor .rk-el-score {
+	margin: 0;
+	font-size: var(--rk-font-size-sm, 13px);
+	color: var(--rk-color-text-secondary, var(--e-a-color-txt-muted));
+}
+
+.rk-elementor .rk-el-score[data-rk-band="good"] {
+	color: var(--rk-score-good);
+}
+
+.rk-elementor .rk-el-score[data-rk-band="improve"] {
+	color: var(--rk-score-improve);
+}
+
+.rk-elementor .rk-el-score[data-rk-band="problem"] {
+	color: var(--rk-score-problem);
+}
+
+.rk-elementor .rk-el-status {
+	margin: 0;
+	font-size: var(--rk-font-size-xs, 12px);
+	color: var(--rk-color-text-muted, var(--e-a-color-txt-muted));
+}
+
+.rk-elementor .rk-el-status[data-rk-status="unsaved"] {
+	color: var(--rk-color-secondary-3-strong);
+}
+
+.rk-elementor .rk-el-status[data-rk-status="saving"] {
+	color: var(--rk-color-primary);
+}
+
+.rk-elementor .rk-el-status[data-rk-status="saved"] {
+	color: var(--rk-color-secondary-1);
+}
+
+.rk-elementor .rk-el-status[data-rk-status="failed"] {
+	color: var(--rk-color-secondary-4-strong);
+}
+
+.rk-elementor .rk-el-tabs {
+	display: flex;
+	flex-wrap: wrap;
+	gap: var(--rk-space-1, 4px);
+	margin-bottom: var(--rk-space-3, 12px);
+	border-bottom: 1px solid var(--rk-color-border, var(--e-a-border-color));
+	padding-bottom: var(--rk-space-2, 8px);
+}
+
+.rk-elementor .rk-el-tab {
+	border: 1px solid transparent;
+	background: transparent;
+	border-radius: var(--rk-radius-sm, 4px);
+	padding: var(--rk-space-1, 4px) var(--rk-space-2, 8px);
+	font-size: var(--rk-font-size-xs, 12px);
+	font-weight: 600;
+	color: var(--rk-color-text-secondary, var(--e-a-color-txt-muted));
+	cursor: pointer;
+}
+
+.rk-elementor .rk-el-tab-active {
+	color: var(--rk-color-primary);
+	background: var(--rk-color-primary-soft);
+	border-color: var(--rk-tint-primary-border, rgba(37, 99, 235, 0.25));
+}
+
+.rk-elementor .rk-el-section {
+	display: flex;
+	flex-direction: column;
+	gap: var(--rk-space-3, 12px);
+	min-width: 0;
+}
+
+.rk-elementor .rk-el-section[hidden] {
+	display: none;
+}
+
+.rk-elementor .rk-el-field {
+	display: flex;
+	flex-direction: column;
+	gap: var(--rk-space-1, 4px);
+	min-width: 0;
+}
+
+.rk-elementor .rk-el-label {
+	font-size: var(--rk-font-size-xs, 12px);
+	font-weight: 600;
+	color: var(--rk-color-text, var(--e-a-color-txt));
+}
+
+.rk-elementor .rk-el-input {
+	width: 100%;
+	max-width: 100%;
+	font: inherit;
+	color: var(--rk-color-text, var(--e-a-color-txt));
+	background: var(--rk-color-surface, var(--e-a-bg-default));
+	border: 1px solid var(--rk-color-border-strong, var(--e-a-border-color-bold));
+	border-radius: var(--rk-radius-sm, 4px);
+	padding: var(--rk-space-1h, 6px) var(--rk-space-2, 8px);
+}
+
+.rk-elementor .rk-el-input:disabled {
+	opacity: 0.6;
+	cursor: not-allowed;
+}
+
+.rk-elementor .rk-el-help {
+	margin: 0;
+	font-size: var(--rk-font-size-2xs, 11px);
+	color: var(--rk-color-text-hint, var(--e-a-color-txt-muted));
+}
+
+.rk-elementor .rk-el-checkrow {
+	display: flex;
+	align-items: flex-start;
+	gap: var(--rk-space-2, 8px);
+}
+
+.rk-elementor .rk-el-check {
+	width: 16px;
+	height: 16px;
+	margin: 0;
+	flex-shrink: 0;
+	accent-color: var(--rk-color-primary);
+}
+
+.rk-elementor .rk-el-checklabel {
+	font-size: var(--rk-font-size-sm, 13px);
+}
+
+.rk-elementor .rk-el-button {
+	font: inherit;
+	font-size: var(--rk-font-size-xs, 12px);
+	font-weight: 600;
+	color: var(--rk-color-primary);
+	background: var(--rk-color-primary-soft);
+	border: 1px solid var(--rk-tint-primary-border, rgba(37, 99, 235, 0.25));
+	border-radius: var(--rk-radius-sm, 4px);
+	padding: var(--rk-space-1, 4px) var(--rk-space-2, 8px);
+	cursor: pointer;
+}
+
+.rk-elementor .rk-el-button:disabled {
+	opacity: 0.55;
+	cursor: not-allowed;
+}
+
+.rk-elementor .rk-el-row {
+	display: flex;
+	flex-wrap: wrap;
+	gap: var(--rk-space-1, 4px);
+}
+
+.rk-elementor .rk-el-chips {
+	display: flex;
+	flex-wrap: wrap;
+	gap: var(--rk-space-1, 4px);
+}
+
+.rk-elementor .rk-el-chip {
+	display: inline-flex;
+	align-items: center;
+	gap: var(--rk-space-1, 4px);
+	font-size: var(--rk-font-size-xs, 12px);
+	background: var(--rk-color-surface-muted);
+	border: 1px solid var(--rk-color-border);
+	border-radius: 999px;
+	padding: 2px 4px 2px 8px;
+	max-width: 100%;
+}
+
+.rk-elementor .rk-el-chip-primary {
+	background: var(--rk-color-primary-soft);
+	border-color: var(--rk-tint-primary-border, rgba(37, 99, 235, 0.25));
+}
+
+.rk-elementor .rk-el-chip-star {
+	color: var(--rk-color-primary);
+}
+
+.rk-elementor .rk-el-chip-remove {
+	border: 0;
+	background: transparent;
+	color: inherit;
+	font-size: 14px;
+	line-height: 1;
+	cursor: pointer;
+	padding: 2px 4px;
+	border-radius: var(--rk-radius-sm, 4px);
+}
+
+.rk-elementor .rk-el-tokens {
+	position: relative;
+}
+
+.rk-elementor .rk-el-token-toggle {
+	font-size: var(--rk-font-size-xs, 12px);
+	border: 1px solid var(--rk-color-border-strong);
+	background: var(--rk-color-surface-subtle);
+	border-radius: var(--rk-radius-sm, 4px);
+	padding: 2px 8px;
+	cursor: pointer;
+	color: var(--rk-color-text-secondary);
+}
+
+.rk-elementor .rk-el-token-list {
+	display: flex;
+	flex-direction: column;
+	gap: 2px;
+	max-height: 180px;
+	overflow: auto;
+	border: 1px solid var(--rk-color-border);
+	border-radius: var(--rk-radius-sm, 4px);
+	padding: var(--rk-space-1, 4px);
+	margin-top: var(--rk-space-1, 4px);
+	background: var(--rk-color-surface);
+}
+
+.rk-elementor .rk-el-token-list[hidden] {
+	display: none;
+}
+
+.rk-elementor .rk-el-token {
+	text-align: left;
+	font-family: var(--rk-font-mono, monospace);
+	font-size: var(--rk-font-size-2xs, 11px);
+	border: 0;
+	background: transparent;
+	padding: 4px 6px;
+	border-radius: var(--rk-radius-sm, 4px);
+	cursor: pointer;
+	color: var(--rk-color-text);
+}
+
+.rk-elementor .rk-el-token:hover {
+	background: var(--rk-color-surface-muted);
+}
+
+.rk-elementor .rk-el-serp {
+	border: 1px solid var(--rk-color-border);
+	border-radius: var(--rk-radius-md, 6px);
+	padding: var(--rk-space-3, 12px);
+	background: var(--rk-color-surface-subtle);
+}
+
+.rk-elementor .rk-el-serp-site,
+.rk-elementor .rk-el-serp-url {
+	margin: 0;
+	font-size: var(--rk-font-size-2xs, 11px);
+	color: var(--rk-color-text-muted);
+	overflow-wrap: anywhere;
+}
+
+.rk-elementor .rk-el-serp-title {
+	margin: var(--rk-space-1, 4px) 0;
+	font-size: var(--rk-font-size-md, 14px);
+	color: var(--rk-color-primary);
+	overflow-wrap: anywhere;
+}
+
+.rk-elementor .rk-el-serp-desc {
+	margin: 0;
+	font-size: var(--rk-font-size-xs, 12px);
+	overflow-wrap: anywhere;
+}
+
+.rk-elementor .rk-el-serp-noindex {
+	margin: var(--rk-space-2, 8px) 0 0;
+	font-size: var(--rk-font-size-xs, 12px);
+	color: var(--rk-color-secondary-3-strong);
+}
+
+.rk-elementor .rk-el-thumb {
+	min-height: 44px;
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	border: 1px dashed var(--rk-color-border-strong);
+	border-radius: var(--rk-radius-sm, 4px);
+	background: var(--rk-color-surface-subtle);
+	overflow: hidden;
+}
+
+.rk-elementor .rk-el-thumb-img {
+	max-width: 100%;
+	height: auto;
+	display: block;
+}
+
+.rk-elementor .rk-el-thumb-empty {
+	font-size: var(--rk-font-size-xs, 12px);
+	color: var(--rk-color-text-muted);
+	padding: var(--rk-space-2, 8px);
+}
+
+.rk-elementor .rk-el-schema-fields {
+	display: flex;
+	flex-direction: column;
+	gap: var(--rk-space-2, 8px);
+}
+
+.rk-elementor .rk-el-input:focus-visible,
+.rk-elementor .rk-el-button:focus-visible,
+.rk-elementor .rk-el-tab:focus-visible,
+.rk-elementor .rk-el-check:focus-visible,
+.rk-elementor .rk-el-token:focus-visible,
+.rk-elementor .rk-el-token-toggle:focus-visible,
+.rk-elementor .rk-el-chip-remove:focus-visible {
+	outline: 2px solid var(--rk-color-focus, var(--e-a-color-primary));
+	outline-offset: 2px;
+}
+
+/* Dark surfaces: Elementor's own theme hook wins when present, the OS
+ * preference covers the standalone panel. Tokens are re-pointed, never
+ * redefined, so the palette stays authoritative in rankkernel-admin.css. */
+.elementor-ui-theme-dark .rk-elementor {
+	color: var(--e-a-color-txt);
+	background: var(--e-a-bg-default);
+	border-color: var(--e-a-border-color);
+}
+
+.elementor-ui-theme-dark .rk-elementor .rk-el-title,
+.elementor-ui-theme-dark .rk-elementor .rk-el-label,
+.elementor-ui-theme-dark .rk-elementor .rk-el-checklabel,
+.elementor-ui-theme-dark .rk-elementor .rk-el-token {
+	color: var(--e-a-color-txt);
+}
+
+.elementor-ui-theme-dark .rk-elementor .rk-el-input {
+	color: var(--e-a-color-txt);
+	background: var(--e-a-bg-default);
+	border-color: var(--e-a-border-color);
+}
+
+.elementor-ui-theme-dark .rk-elementor .rk-el-serp,
+.elementor-ui-theme-dark .rk-elementor .rk-el-thumb {
+	background: var(--e-a-bg-hover);
+	border-color: var(--e-a-border-color);
+}
+
+.elementor-ui-theme-dark .rk-elementor .rk-el-chip {
+	background: var(--e-a-bg-hover);
+	border-color: var(--e-a-border-color);
+}
+
+.elementor-ui-theme-dark .rk-elementor .rk-el-token-list {
+	background: var(--e-a-bg-default);
+	border-color: var(--e-a-border-color);
+}
+
+@media (prefers-color-scheme: dark) {
+	.rk-elementor:not(.rk-el-force-light) {
+		color: var(--e-a-color-txt);
+		background: var(--e-a-bg-default);
+		border-color: var(--e-a-border-color);
+	}
+
+	.rk-elementor:not(.rk-el-force-light) .rk-el-title,
+	.rk-elementor:not(.rk-el-force-light) .rk-el-label,
+	.rk-elementor:not(.rk-el-force-light) .rk-el-checklabel,
+	.rk-elementor:not(.rk-el-force-light) .rk-el-token {
+		color: var(--e-a-color-txt);
+	}
+
+	.rk-elementor:not(.rk-el-force-light) .rk-el-input {
+		color: var(--e-a-color-txt);
+		background: var(--e-a-bg-default);
+		border-color: var(--e-a-border-color);
+	}
+
+	.rk-elementor:not(.rk-el-force-light) .rk-el-serp,
+	.rk-elementor:not(.rk-el-force-light) .rk-el-thumb {
+		background: var(--e-a-bg-hover);
+		border-color: var(--e-a-border-color);
+	}
+
+	.rk-elementor:not(.rk-el-force-light) .rk-el-chip {
+		background: var(--e-a-bg-hover);
+		border-color: var(--e-a-border-color);
+	}
+
+	.rk-elementor:not(.rk-el-force-light) .rk-el-token-list {
+		background: var(--e-a-bg-default);
+		border-color: var(--e-a-border-color);
+	}
+}
