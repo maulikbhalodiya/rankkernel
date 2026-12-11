@@ -117,10 +117,13 @@ final class AnalysisScore {
 	 * it cannot move the score, and skipping it saves a query per save and
 	 * per batch item while producing the same number the editor reports.
 	 *
-	 * @param int $postId Post id.
+	 * @param int         $postId       Post id.
+	 * @param string|null $htmlOverride Optional pre-rendered HTML instead of
+	 *                                  the post row content. Null reads the
+	 *                                  row as before.
 	 * @return array<string, mixed>|null Record, or null when there are no keywords.
 	 */
-	public function compute( int $postId ): ?array {
+	public function compute( int $postId, ?string $htmlOverride = null ): ?array {
 		$post = function_exists( 'get_post' ) ? get_post( $postId ) : null;
 
 		if ( ! is_object( $post ) ) {
@@ -144,7 +147,7 @@ final class AnalysisScore {
 
 		$result = $this->analyzer->analyze(
 			[
-				'html'          => (string) $post->post_content,
+				'html'          => null !== $htmlOverride ? $htmlOverride : (string) $post->post_content,
 				'title'         => (string) $post->post_title,
 				'description'   => $description,
 				'slug'          => (string) $post->post_name,
@@ -175,11 +178,15 @@ final class AnalysisScore {
 	 * compared to the record this call intended to write, and false is
 	 * returned when either key does not hold the intended value.
 	 *
-	 * @param int $postId Post id.
+	 * @param int         $postId       Post id.
+	 * @param string|null $htmlOverride Optional pre-rendered HTML, used for
+	 *                                  documents whose content lives outside
+	 *                                  post_content (Elementor). Null reads
+	 *                                  the post row as before.
 	 * @return array<string, mixed>|false Stored record, an empty array when cleared, or false when the write failed.
 	 */
-	public function store( int $postId ): array|false {
-		$record = $this->compute( $postId );
+	public function store( int $postId, ?string $htmlOverride = null ): array|false {
+		$record = $this->compute( $postId, $htmlOverride );
 
 		if ( null === $record ) {
 			if ( function_exists( 'delete_post_meta' ) ) {

@@ -19,6 +19,7 @@ use RankKernel\Admin\SchemaMetabox;
 use RankKernel\Database\Migrations\MigrationRunner;
 use RankKernel\Modules\Analysis\AnalysisModule;
 use RankKernel\Modules\Breadcrumbs\BreadcrumbsModule;
+use RankKernel\Modules\Elementor\ElementorModule;
 use RankKernel\Modules\InstantIndexing\InstantIndexingModule;
 use RankKernel\Modules\Importer\ImporterModule;
 use RankKernel\Modules\ImageSeo\ImageSeoModule;
@@ -230,6 +231,10 @@ final class Plugin {
 		// Image SEO module (optional, default off).
 		$imageSeoModule = new ImageSeoModule( null, $enableMap );
 		$moduleManager->register( $imageSeoModule );
+
+		// Elementor module (optional, default off, needs metadata).
+		$elementorModule = new ElementorModule( $enableMap );
+		$moduleManager->register( $elementorModule );
 
 		add_action( 'init', [ $migrationRunner, 'maybeRun' ], 10 );
 

@@ -876,9 +876,86 @@ final class MetadataBox {
 		$selected = function_exists( 'get_post_meta' ) ? get_post_meta( $postId, PrimaryTerm::META_KEY, true ) : null;
 
 		return [
-			'taxonomies' => PrimaryTerm::eligibleTaxonomies( $postType, (string) $mapped['primary_taxonomy'] ),
+			'taxonomies' => $this->eligibleTaxonomiesWithTerms( $postId, $postType, $mapped['primary_taxonomy'] ),
 			'selected'   => PrimaryTerm::sanitize( $selected ),
 		];
+	}
+
+	/**
+	 * Eligible taxonomies plus the terms already assigned to the post.
+	 *
+	 * Gutenberg reads assigned terms live from core data; editors without
+	 * that store (Elementor) use these snapshots to offer real choices
+	 * instead of an empty dropdown. The extra key is ignored by existing
+	 * consumers. Capped so a post with hundreds of terms cannot bloat
+	 * the localized payload.
+	 *
+	 * @param int    $postId         Post id.
+	 * @param string $postType       Post type.
+	 * @param string $mappedTaxonomy Preferred taxonomy slug.
+	 * @return array<int, array{slug: string, label: string, terms: array<int, array{id: int, name: string}>}> Taxonomies with assigned terms.
+	 */
+	private function eligibleTaxonomiesWithTerms( int $postId, string $postType, string $mappedTaxonomy ): array {
+		$taxonomies = PrimaryTerm::eligibleTaxonomies( $postType, $mappedTaxonomy );
+		$out        = [];
+
+		foreach ( $taxonomies as $taxonomy ) {
+			// Shape guaranteed by PrimaryTerm::eligibleTaxonomies().
+			$slug = $taxonomy['slug'];
+
+			$terms = [];
+
+			if ( '' !== $slug && $postId > 0 && function_exists( 'get_the_terms' ) ) {
+				$terms = self::assignedTermNames( get_the_terms( $postId, $slug ) );
+			}
+
+			$label = $taxonomy['label'];
+
+			$out[] = [
+				'slug'  => $slug,
+				'label' => $label,
+				'terms' => $terms,
+			];
+		}
+
+		return $out;
+	}
+
+	/**
+	 * Assigned term rows from a raw get_the_terms() result.
+	 *
+	 * Anything unexpected (false, WP_Error, non-objects, missing fields)
+	 * yields no rows, never a fatal. Capped so a post with hundreds of
+	 * terms cannot bloat the localized payload.
+	 *
+	 * @param mixed $assigned Raw get_the_terms() result.
+	 * @return array<int, array{id: int, name: string}> Assigned term rows.
+	 */
+	private static function assignedTermNames( mixed $assigned ): array {
+		$terms = [];
+
+		if ( ! is_array( $assigned ) ) {
+			return [];
+		}
+
+		foreach ( array_slice( $assigned, 0, 50 ) as $term ) {
+			if ( ! is_object( $term ) ) {
+				continue;
+			}
+
+			$termVars = get_object_vars( $term );
+
+			if ( ! isset( $termVars['term_id'], $termVars['name'] ) ) {
+				continue;
+			}
+
+			$terms[] = [
+				'id'   => max( 0, (int) $termVars['term_id'] ),
+				'name' => (string) $termVars['name'],
+			];
+		}
+
+		return $terms;
 	}
 
 	/**

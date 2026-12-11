@@ -531,6 +531,32 @@ class PostsProvider {
 
 		$unique = array_values( array_unique( $found ) );
 
+		// Adapter seam: integrations that own another content store (for
+		// example Elementor documents) merge their image URLs here. The
+		// result is re-validated and re-capped, so a filter can never
+		// inject an external URL or grow the entry beyond the limit.
+		if ( function_exists( 'apply_filters' ) ) {
+			$filtered = apply_filters( 'rankkernel/sitemap/post_images', $unique, $postId ); // phpcs:ignore WordPress.NamingConventions.ValidHookName.UseUnderscores -- public hook name, part of the plugin API, must stay stable.
+
+			if ( is_array( $filtered ) ) {
+				$refined = [];
+
+				foreach ( $filtered as $candidate ) {
+					if ( ! is_string( $candidate ) ) {
+						continue;
+					}
+
+					$normalized = $this->normalizeImageUrl( trim( $candidate ), $home, $host );
+
+					if ( '' !== $normalized ) {
+						$refined[] = $normalized;
+					}
+				}
+
+				$unique = array_values( array_unique( $refined ) );
+			}
+		}
+
 		return array_slice( $unique, 0, 100 );
 	}
 

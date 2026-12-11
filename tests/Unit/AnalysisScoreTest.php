@@ -447,4 +447,38 @@ final class AnalysisScoreTest extends TestCase {
 		$this->assertFalse( AnalysisScore::isSupportedType( 'attachment' ) );
 		$this->assertFalse( AnalysisScore::isSupportedType( '' ) );
 	}
+	/**
+	 * An explicit HTML override replaces the post row content.
+	 *
+	 * The regression this guards: Elementor documents keep their content
+	 * outside post_content, so an override that is accepted but ignored
+	 * would silently score the stub instead of the document.
+	 */
+	public function test_compute_html_override_replaces_post_content(): void {
+		$this->withKeywords( [ 'blue boats' ] );
+
+		$score = new AnalysisScore();
+
+		$row      = $score->compute( 7 );
+		$override = $score->compute( 7, '<h1>Blue boats</h1><p>Blue boats sail far. Blue boats carry cargo across blue water.</p>' );
+
+		$this->assertIsArray( $row );
+		$this->assertIsArray( $override );
+		$this->assertGreaterThan( $row['score'], $override['score'] );
+	}
+
+	/**
+	 * The stored record reflects the override, not the row.
+	 */
+	public function test_store_html_override_persists_override_score(): void {
+		$this->withKeywords( [ 'blue boats' ] );
+
+		$score = new AnalysisScore();
+
+		$record = $score->store( 7, '<h1>Blue boats</h1><p>Blue boats sail far. Blue boats carry cargo across blue water.</p>' );
+
+		$this->assertIsArray( $record );
+		$this->assertSame( $record['score'], $this->meta[ AnalysisScore::SCORE_VALUE_KEY ] );
+		$this->assertGreaterThan( ( new AnalysisScore() )->compute( 7 )['score'], $record['score'] );
+	}
 }
