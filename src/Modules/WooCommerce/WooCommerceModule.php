@@ -175,11 +175,13 @@ final class WooCommerceModule implements ModuleInterface {
 	 * Strip native frontend Product and BreadcrumbList types when replaced.
 	 *
 	 * Each type is suppressed only when our matching node is valid for
-	 * the current page: the Product family (Product, ProductGroup, or
-	 * Book) through ProductPiece::shouldSuppressNative(), the
-	 * BreadcrumbList through BreadcrumbPiece. Anything else, including
-	 * a closed module gate, email rendering, or an invalid ours,
-	 * returns the types untouched.
+	 * the current page and its printing module is enabled: the Product
+	 * family (Product, ProductGroup, or Book) through ProductPiece only
+	 * when the schema module is on, the BreadcrumbList through
+	 * BreadcrumbPiece only when the breadcrumbs module is on. Anything
+	 * else, including a closed module gate, a disabled printing module,
+	 * email rendering, or an invalid ours, returns the types untouched,
+	 * so native output always survives when we print nothing ourselves.
 	 *
 	 * @param mixed $types Requested WooCommerce structured-data types.
 	 * @return mixed Filtered types, untouched when no suppression applies.
@@ -190,6 +192,13 @@ final class WooCommerceModule implements ModuleInterface {
 		}
 
 		if ( ! WooGate::active() ) {
+			return $types;
+		}
+
+		$schemaOn = self::printingModuleEnabled( 'schema' );
+		$crumbsOn = self::printingModuleEnabled( 'breadcrumbs' );
+
+		if ( ! $schemaOn && ! $crumbsOn ) {
 			return $types;
 		}
 
@@ -212,7 +221,7 @@ final class WooCommerceModule implements ModuleInterface {
 		}
 
 		try {
-			$suppressProduct = ( new ProductPiece() )->shouldSuppressNative( $ctx );
+			$suppressProduct = $schemaOn && ( new ProductPiece() )->shouldSuppressNative( $ctx );
 		} catch ( \Throwable $ignored ) {
 			unset( $ignored );
 
@@ -221,7 +230,7 @@ final class WooCommerceModule implements ModuleInterface {
 
 		try {
 			$crumb         = new BreadcrumbPiece();
-			$suppressCrumb = $crumb->isNeeded( $ctx ) && [] !== $crumb->build( $ctx );
+			$suppressCrumb = $crumbsOn && $crumb->isNeeded( $ctx ) && [] !== $crumb->build( $ctx );
 		} catch ( \Throwable $ignored ) {
 			unset( $ignored );
 
@@ -249,6 +258,30 @@ final class WooCommerceModule implements ModuleInterface {
 		}
 
 		return array_values( $out );
+	}
+
+	/**
+	 * Whether a printing module is enabled in the shared modules map.
+	 *
+	 * Reads the same option the module manager normalizes, so the
+	 * suppression verdict can never disagree with whether our
+	 * replacement output actually prints.
+	 *
+	 * @param string $id Module id.
+	 * @return bool True when the module is enabled.
+	 */
+	private static function printingModuleEnabled( string $id ): bool {
+		if ( ! function_exists( 'get_option' ) ) {
+			return false;
+		}
+
+		$map = get_option( 'rankkernel_modules', [] );
+
+		if ( ! is_array( $map ) ) {
+			return false;
+		}
+
+		return in_array( $id, ModuleEnableMap::normalizeList( $map ), true );
 	}
 
 	/**

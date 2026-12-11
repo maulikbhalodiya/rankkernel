@@ -269,6 +269,55 @@ final class WooHeadRendererBranchTest extends TestCase {
 	}
 
 	/**
+	 * Product pages use the product vertical og:type, not article.
+	 *
+	 * The product:* block (WO-009) belongs to og:type product
+	 * (Shopify/Etsy convention, Pinterest requires product), so the
+	 * default type on a gated product page is product while every other
+	 * tag stays identical.
+	 */
+	public function test_product_page_uses_product_og_type(): void {
+		[ $ctx, $settings ] = $this->productContext();
+
+		$out = $this->renderHead( $ctx, $settings );
+
+		$this->assertStringContainsString( '<meta property="og:type" content="product" />', $out );
+		$this->assertStringNotContainsString( 'og:type" content="article"', $out );
+		$this->assertStringContainsString( '<meta property="product:price:amount" content="15.00" />', $out );
+		$this->assertStringContainsString( '<meta property="product:availability" content="in stock" />', $out );
+		$this->assertStringContainsString( '<meta property="product:retailer_item_id" content="SKU-81" />', $out );
+	}
+
+	/**
+	 * Product pages emit no article:* tags alongside the product block.
+	 */
+	public function test_product_page_emits_no_article_tags(): void {
+		[ $ctx, $settings ] = $this->productContext();
+
+		$out = $this->renderHead( $ctx, $settings );
+
+		$this->assertStringNotContainsString( 'article:published_time', $out );
+		$this->assertStringNotContainsString( 'article:modified_time', $out );
+		$this->assertStringNotContainsString( 'article:author', $out );
+	}
+
+	/**
+	 * A closed gate keeps the legacy article type on product pages.
+	 */
+	public function test_closed_gate_keeps_article_og_type_on_product(): void {
+		$this->wooEnabled = false;
+
+		WooGate::resetCache();
+
+		[ $ctx, $settings ] = $this->productContext();
+
+		$out = $this->renderHead( $ctx, $settings );
+
+		$this->assertStringContainsString( '<meta property="og:type" content="article" />', $out );
+		$this->assertStringNotContainsString( 'og:type" content="product"', $out );
+	}
+
+	/**
 	 * Cart pages noindex through the robots filter, merge-only.
 	 */
 	public function test_cart_noindexes_through_filter_robots(): void {

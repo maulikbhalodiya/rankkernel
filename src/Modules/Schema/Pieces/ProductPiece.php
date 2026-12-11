@@ -1627,13 +1627,34 @@ class ProductPiece implements PieceInterface {
 	/**
 	 * Map attribute keys to variesBy properties through the allowlist.
 	 *
-	 * Exact key matches only, no substring inference, capped at 10.
+	 * Exact keys only, never substring matched, and only honored when
+	 * the same key sits in the configured attribute allowlist. The
+	 * comparison folds ASCII case on both sides: WooCommerce reports a
+	 * custom attribute under its label case (for example Size) while
+	 * the canonical opt-in key is the lowercase slug (size), and the
+	 * same dimension must read identically on both. Folding is still
+	 * exact, size never matches my_size, and the result stays capped
+	 * at 10.
 	 *
 	 * @param string[] $attributeKeys Attribute keys present on the product.
 	 * @param string[] $allowlist     Configured exact keys.
 	 * @return string[] Schema properties, deduped.
 	 */
 	public static function variesByFor( array $attributeKeys, array $allowlist ): array {
+		$allowed = [];
+
+		foreach ( $allowlist as $entry ) {
+			if ( ! is_string( $entry ) ) {
+				continue;
+			}
+
+			$norm = strtolower( trim( $entry ) );
+
+			if ( '' !== $norm ) {
+				$allowed[ $norm ] = true;
+			}
+		}
+
 		$out = [];
 
 		foreach ( $attributeKeys as $key ) {
@@ -1641,11 +1662,17 @@ class ProductPiece implements PieceInterface {
 				break;
 			}
 
-			if ( ! is_string( $key ) || ! in_array( $key, $allowlist, true ) ) {
+			if ( ! is_string( $key ) ) {
 				continue;
 			}
 
-			$property = self::VARIES_MAP[ $key ] ?? null;
+			$norm = strtolower( trim( $key ) );
+
+			if ( '' === $norm || ! isset( $allowed[ $norm ] ) ) {
+				continue;
+			}
+
+			$property = self::VARIES_MAP[ $norm ] ?? null;
 
 			if ( null === $property || in_array( $property, $out, true ) ) {
 				continue;

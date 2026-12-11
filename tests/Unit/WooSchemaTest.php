@@ -17,6 +17,7 @@ use RankKernel\Modules\Metadata\Context;
 use RankKernel\Modules\Schema\Pieces\ProductPiece;
 use RankKernel\Modules\Schema\SchemaTypes;
 use RankKernel\Modules\WooCommerce\WooGate;
+use RankKernel\Modules\WooCommerce\WooCommerceModule;
 use RankKernel\Modules\WooCommerce\WooProductAdapter;
 use RankKernel\Modules\WooCommerce\WooSchemaSettings;
 use RankKernel\Settings\SettingsStore;
@@ -37,6 +38,13 @@ final class WooSchemaTest extends TestCase {
 	 * @var array<int, object>
 	 */
 	private array $products = [];
+
+	/**
+	 * Enabled modules for the get_option stub.
+	 *
+	 * @var string[]
+	 */
+	private array $modulesMap = [ 'woocommerce' ];
 
 	/**
 	 * Raw post meta payload for the context stub.
@@ -136,6 +144,7 @@ final class WooSchemaTest extends TestCase {
 		$this->products    = [];
 		$this->postMeta    = [];
 		$this->postMetaMap = [];
+		$this->modulesMap  = [ 'woocommerce' ];
 		$this->wooStored   = [];
 		$this->termsMap    = [];
 		$this->images      = [];
@@ -188,7 +197,7 @@ final class WooSchemaTest extends TestCase {
 		Functions\when( 'get_option' )->alias(
 			function ( string $key, mixed $fallback = false ): mixed {
 				if ( 'rankkernel_modules' === $key ) {
-					return [ 'woocommerce' ];
+					return $this->modulesMap;
 				}
 
 				if ( 'rankkernel_settings' === $key ) {
@@ -274,6 +283,7 @@ final class WooSchemaTest extends TestCase {
 	protected function tearDown(): void {
 		WooGate::resetCache();
 		WooProductAdapter::clearCache();
+		unset( $GLOBALS['wp_query'] ); // phpcs:ignore WordPress.WP.GlobalVariablesOverride.Prohibited -- test resets the global query double.
 		\Brain\Monkey\tearDown();
 		parent::tearDown();
 	}
@@ -436,7 +446,11 @@ final class WooSchemaTest extends TestCase {
 	}
 
 	/**
-	 * Test variesBy allows exact keys only.
+	 * Test variesBy allows exact keys only, case-insensitive.
+	 *
+	 * Label case (Size) must match the slug opt-in (size) exactly after
+	 * folding, while substrings (my_size, size2) and cross keys
+	 * (color vs pa_color) stay rejected.
 	 */
 	public function test_varies_by_exact_allowlist(): void {
 		$this->assertSame( [ 'color' ], ProductPiece::variesByFor( [ 'pa_color' ], [ 'pa_color' ] ) );
@@ -444,6 +458,48 @@ final class WooSchemaTest extends TestCase {
 		$this->assertSame( [], ProductPiece::variesByFor( [ 'color' ], [ 'pa_color' ] ) );
 		$this->assertSame( [], ProductPiece::variesByFor( [ 'pa_weight' ], [ 'pa_weight' ] ) );
 		$this->assertSame( [ 'color', 'size' ], ProductPiece::variesByFor( [ 'pa_color', 'pa_size', 'pa_color' ], [ 'pa_color', 'pa_size' ] ) );
+		$this->assertSame( [ 'size' ], ProductPiece::variesByFor( [ 'Size' ], [ 'size' ] ) );
+		$this->assertSame( [ 'size' ], ProductPiece::variesByFor( [ 'size' ], [ 'Size' ] ) );
+		$this->assertSame( [ 'size' ], ProductPiece::variesByFor( [ 'PA_SIZE' ], [ 'pa_size' ] ) );
+		$this->assertSame( [], ProductPiece::variesByFor( [ 'my_size' ], [ 'size' ] ) );
+		$this->assertSame( [], ProductPiece::variesByFor( [ 'size2' ], [ 'size' ] ) );
+	}
+
+	/**
+	 * Test native types survive when our printing modules are off.
+	 *
+	 * A disabled schema module means our replacement entity can never
+	 * print, so the suppression filter must leave the native Product
+	 * and BreadcrumbList types untouched.
+	 */
+	public function test_native_types_survive_when_printing_modules_off(): void {
+		$this->products[101] = $this->simpleFake( 101 );
+		$this->postMeta      = [ 'schema' => [ 'type' => 'Product' ] ];
+
+		$GLOBALS['wp_query'] = $this->makeQuery( [ 'is_singular' => true ], 101 ); // phpcs:ignore WordPress.WP.GlobalVariablesOverride.Prohibited -- test sets the global query double the suppression filter reads, restored in tearDown.
+
+		WooGate::resetCache();
+
+		$this->assertSame( [ 'product', 'breadcrumblist' ], WooCommerceModule::filterNativeTypes( [ 'product', 'breadcrumblist' ] ) );
+	}
+
+	/**
+	 * Test native Product type is suppressed when our schema prints.
+	 *
+	 * With the schema module on and a valid replacement entity, the
+	 * native Product type is removed while the BreadcrumbList type
+	 * survives because the breadcrumbs module stays off.
+	 */
+	public function test_native_product_suppressed_when_schema_prints(): void {
+		$this->products[101] = $this->simpleFake( 101 );
+		$this->postMeta      = [ 'schema' => [ 'type' => 'Product' ] ];
+		$this->modulesMap    = [ 'woocommerce', 'schema' ];
+
+		$GLOBALS['wp_query'] = $this->makeQuery( [ 'is_singular' => true ], 101 ); // phpcs:ignore WordPress.WP.GlobalVariablesOverride.Prohibited -- test sets the global query double the suppression filter reads, restored in tearDown.
+
+		WooGate::resetCache();
+
+		$this->assertSame( [ 'breadcrumblist' ], WooCommerceModule::filterNativeTypes( [ 'product', 'breadcrumblist' ] ) );
 	}
 
 	/**

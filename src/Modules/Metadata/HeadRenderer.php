@@ -13,6 +13,7 @@ namespace RankKernel\Modules\Metadata;
 defined( 'ABSPATH' ) || exit;
 
 use RankKernel\Settings\SettingsStore;
+use RankKernel\Modules\WooCommerce\WooGate;
 use RankKernel\Modules\WooCommerce\WooGenerator;
 use RankKernel\Modules\WooCommerce\WooOgProduct;
 use RankKernel\Modules\WooCommerce\WooRobotsRules;
@@ -946,6 +947,37 @@ final class HeadRenderer {
 	}
 
 	/**
+	 * Whether the context is a WooCommerce product page with the gate open.
+	 *
+	 * True only for singular product post types while the WooCommerce
+	 * module is enabled and WooCommerce is active, mirroring the
+	 * WooOgProduct gate. Anything else keeps the legacy article path, so
+	 * a closed gate or a missing product leaves existing output untouched.
+	 *
+	 * @param Context $ctx Request context.
+	 * @return bool True only on an active-module product page.
+	 */
+	private function isWooProductPage( Context $ctx ): bool {
+		if ( 'post' !== $ctx->queriedType() ) {
+			return false;
+		}
+
+		if ( $ctx->queriedId() <= 0 ) {
+			return false;
+		}
+
+		if ( ! class_exists( WooGate::class ) || ! WooGate::active() ) {
+			return false;
+		}
+
+		if ( ! function_exists( 'get_post_type' ) ) {
+			return false;
+		}
+
+		return 'product' === get_post_type( $ctx->queriedId() );
+	}
+
+	/**
 	 * Render OG tags.
 	 *
 	 * @param Context              $ctx         Context.
@@ -993,13 +1025,19 @@ final class HeadRenderer {
 		// A static front page is singular yet resolves to the 'home' queried type.
 		// Both the default og:type and the article:* gate must follow queriedType()
 		// rather than isSingular(), while an explicit og.type override still wins.
+		// WooCommerce product pages are the product vertical: the product:*
+		// block (WO-009) belongs to og:type product (Shopify/Etsy/Rank Math
+		// convention, Pinterest requires product), so article must not label
+		// them and article:* tags must stay off them. Module off keeps the
+		// legacy article behavior byte-identical.
 		$isArticleContext = 'post' === $ctx->queriedType();
+		$isWooProduct     = $isArticleContext && $this->isWooProductPage( $ctx );
 
 		// og:type.
 		$ogType = isset( $og['type'] ) ? trim( (string) $og['type'] ) : '';
 
 		if ( '' === $ogType ) {
-			$ogType = $isArticleContext ? 'article' : 'website';
+			$ogType = $isWooProduct ? 'product' : ( $isArticleContext ? 'article' : 'website' );
 		}
 
 		if ( '' !== $ogType ) {
@@ -1050,7 +1088,7 @@ final class HeadRenderer {
 			echo '<meta property="og:locale" content="' . esc_attr( $locale ) . '" />' . "\n";
 		}
 
-		if ( $isArticleContext ) {
+		if ( $isArticleContext && ! $isWooProduct ) {
 			$postId = $ctx->queriedId();
 
 			if ( $postId > 0 ) {
