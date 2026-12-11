@@ -16,6 +16,7 @@ use RankKernel\Modules\Metadata\MetaPayload;
 use RankKernel\Modules\Metadata\NoindexFlag;
 use RankKernel\Modules\Sitemaps\SitemapDate;
 use RankKernel\Modules\Sitemaps\SitemapSettings;
+use RankKernel\Modules\WooCommerce\WooTaxonomyDefaults;
 
 /**
  * Provides sitemap entries for public taxonomies.
@@ -126,6 +127,13 @@ class TaxonomiesProvider {
 				fn ( string $name ): bool => $this->settings?->isTypeEnabled( 'tax', $name ) ?? true
 			)
 		);
+
+		// WooCommerce brand toggle (WO-022 minimal listing): an opted-out
+		// brand taxonomy leaves the sitemap sets while its head output
+		// stays untouched. A closed gate passes the sets through.
+		if ( class_exists( WooTaxonomyDefaults::class ) ) {
+			$sets = WooTaxonomyDefaults::filterSitemapTaxonomies( $sets );
+		}
 
 		$this->setsMemo[ $hash ] = $sets;
 

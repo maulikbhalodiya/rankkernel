@@ -12,6 +12,8 @@ namespace RankKernel\Modules\Analysis;
 
 defined( 'ABSPATH' ) || exit;
 
+use RankKernel\Modules\WooCommerce\WooAnalysisInput;
+
 /**
  * Owns the _rankkernel_analysis_score meta key.
  *
@@ -145,9 +147,22 @@ final class AnalysisScore {
 
 		$description = isset( $payload['description'] ) ? (string) $payload['description'] : '';
 
+		// WooCommerce short description input (WO-003): products analyse
+		// the short description plus the content as one HTML source,
+		// without double count. An explicit override (for example the
+		// Elementor save bridge, WO-040) wins untouched, and a closed
+		// gate returns the row content unchanged.
+		$html = (string) $post->post_content;
+
+		if ( class_exists( WooAnalysisInput::class ) ) {
+			$html = WooAnalysisInput::htmlFor( $postId, $html, $htmlOverride );
+		} elseif ( null !== $htmlOverride ) {
+			$html = $htmlOverride;
+		}
+
 		$result = $this->analyzer->analyze(
 			[
-				'html'          => null !== $htmlOverride ? $htmlOverride : (string) $post->post_content,
+				'html'          => $html,
 				'title'         => (string) $post->post_title,
 				'description'   => $description,
 				'slug'          => (string) $post->post_name,

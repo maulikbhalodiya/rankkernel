@@ -31,6 +31,7 @@ use RankKernel\Modules\Redirects\RedirectsModule;
 use RankKernel\Modules\Robots\RobotsModule;
 use RankKernel\Modules\Schema\SchemaModule;
 use RankKernel\Modules\Sitemaps\SitemapsModule;
+use RankKernel\Modules\WooCommerce\WooCommerceModule;
 use RankKernel\Rest\LogController;
 use RankKernel\Rest\ModulesController;
 use RankKernel\Rest\SettingsController;
@@ -235,6 +236,10 @@ final class Plugin {
 		// Elementor module (optional, default off, needs metadata).
 		$elementorModule = new ElementorModule( $enableMap );
 		$moduleManager->register( $elementorModule );
+
+		// WooCommerce module (optional, default off, needs metadata).
+		$wooCommerceModule = new WooCommerceModule( $enableMap );
+		$moduleManager->register( $wooCommerceModule );
 
 		add_action( 'init', [ $migrationRunner, 'maybeRun' ], 10 );
 
