@@ -876,7 +876,7 @@ final class MetadataBox {
 		$selected = function_exists( 'get_post_meta' ) ? get_post_meta( $postId, PrimaryTerm::META_KEY, true ) : null;
 
 		return [
-			'taxonomies' => $this->eligibleTaxonomiesWithTerms( $postId, $postType, (string) $mapped['primary_taxonomy'] ),
+			'taxonomies' => $this->eligibleTaxonomiesWithTerms( $postId, $postType, $mapped['primary_taxonomy'] ),
 			'selected'   => PrimaryTerm::sanitize( $selected ),
 		];
 	}
@@ -901,34 +901,15 @@ final class MetadataBox {
 
 		foreach ( $taxonomies as $taxonomy ) {
 			// Shape guaranteed by PrimaryTerm::eligibleTaxonomies().
-			$slug = (string) $taxonomy['slug'];
+			$slug = $taxonomy['slug'];
 
 			$terms = [];
 
 			if ( '' !== $slug && $postId > 0 && function_exists( 'get_the_terms' ) ) {
-				$assigned = get_the_terms( $postId, $slug );
-
-				if ( is_array( $assigned ) ) {
-					foreach ( array_slice( $assigned, 0, 50 ) as $term ) {
-						if ( ! is_object( $term ) ) {
-							continue;
-						}
-
-						$termVars = get_object_vars( $term );
-
-						if ( ! isset( $termVars['term_id'], $termVars['name'] ) ) {
-							continue;
-						}
-
-						$terms[] = [
-							'id'   => max( 0, (int) $termVars['term_id'] ),
-							'name' => (string) $termVars['name'],
-						];
-					}
-				}
+				$terms = self::assignedTermNames( get_the_terms( $postId, $slug ) );
 			}
 
-			$label = (string) $taxonomy['label'];
+			$label = $taxonomy['label'];
 
 			$out[] = [
 				'slug'  => $slug,
@@ -938,6 +919,43 @@ final class MetadataBox {
 		}
 
 		return $out;
+	}
+
+	/**
+	 * Assigned term rows from a raw get_the_terms() result.
+	 *
+	 * Anything unexpected (false, WP_Error, non-objects, missing fields)
+	 * yields no rows, never a fatal. Capped so a post with hundreds of
+	 * terms cannot bloat the localized payload.
+	 *
+	 * @param mixed $assigned Raw get_the_terms() result.
+	 * @return array<int, array{id: int, name: string}> Assigned term rows.
+	 */
+	private static function assignedTermNames( mixed $assigned ): array {
+		$terms = [];
+
+		if ( ! is_array( $assigned ) ) {
+			return [];
+		}
+
+		foreach ( array_slice( $assigned, 0, 50 ) as $term ) {
+			if ( ! is_object( $term ) ) {
+				continue;
+			}
+
+			$termVars = get_object_vars( $term );
+
+			if ( ! isset( $termVars['term_id'], $termVars['name'] ) ) {
+				continue;
+			}
+
+			$terms[] = [
+				'id'   => max( 0, (int) $termVars['term_id'] ),
+				'name' => (string) $termVars['name'],
+			];
+		}
+
+		return $terms;
 	}
 
 	/**
