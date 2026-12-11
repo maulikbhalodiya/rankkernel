@@ -12,6 +12,8 @@ namespace RankKernel\Modules\Metadata;
 
 defined( 'ABSPATH' ) || exit;
 
+use RankKernel\Modules\WooCommerce\WooTokenResolver;
+
 /**
  * Resolves %%tokens%% in templates with memoization.
  *
@@ -158,6 +160,17 @@ final class TagsReplacer {
 
 		if ( ! is_array( $map ) ) {
 			$map = [];
+		}
+
+		// WooCommerce wc_* tokens (WO-004) resolve through the Woo bridge
+		// only, never through SUPPORTED_TOKENS, so the editor parity list
+		// stays untouched. A closed gate or a non-product context resolves
+		// to empty, exactly like any other unknown token. The loop is a
+		// no-op when the template holds no tokens.
+		foreach ( $templateTokens as $token ) {
+			if ( WooTokenResolver::handles( $token ) && ! array_key_exists( $token, $map ) ) {
+				$map[ $token ] = WooTokenResolver::resolve( $token, $ctx->queriedId() );
+			}
 		}
 
 		$resolved = preg_replace_callback(

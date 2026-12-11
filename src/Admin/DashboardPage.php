@@ -49,6 +49,7 @@ final class DashboardPage {
 		'robots'           => 'A virtual robots.txt with per crawler AI controls, plus a curated llms.txt.',
 		'image-seo'        => 'Automatic image alt text and media library inventory.',
 		'elementor'        => 'Elementor editor SEO panel, analysis and sitemap images.',
+		'woocommerce'      => 'WooCommerce product SEO, product schema and shop signals.',
 		'gutenberg'        => 'An editor sidebar with analysis and previews. Planned.',
 		'ai'               => 'Bring your own key AI tools. Planned.',
 		'headless'         => 'A read only REST payload for headless builds. Planned.',

@@ -340,7 +340,11 @@ final class SchemaTypes {
 	 *
 	 * Used when neither the payload type nor the per post type default
 	 * setting names a supported type. Posts map to BlogPosting, pages
-	 * and everything else map to Article.
+	 * and everything else map to Article. WooCommerce product routing
+	 * stays out of this generic fallback on purpose: it is decided by
+	 * mapsToProduct(), which additionally honors the live is_product()
+	 * conditional, so admin screens and sibling pieces keep the exact
+	 * mapping they already pin in tests.
 	 *
 	 * @param string $postType Post type slug.
 	 * @return string The result.
@@ -351,5 +355,53 @@ final class SchemaTypes {
 		}
 
 		return 'Article';
+	}
+
+	/**
+	 * Whether the current request is a WooCommerce product page.
+	 *
+	 * Guards the is_product() conditional tag pair so the optional Woo
+	 * dependency stays invisible when Woo is absent. Returns false when
+	 * the tag is unavailable, keeping every caller inert without Woo.
+	 *
+	 * @return bool True only when is_product() exists and reports true.
+	 */
+	public static function isProductPage(): bool {
+		/**
+		 * Conditional tag name, widened so the guard pair stays analyzable.
+		 *
+		 * @var string
+		 */
+		$tag = 'is_product';
+
+		if ( ! function_exists( $tag ) || ! is_callable( $tag ) ) {
+			return false;
+		}
+
+		return (bool) call_user_func( $tag );
+	}
+
+	/**
+	 * Whether an effective type resolves to Product for this request.
+	 *
+	 * An explicit Product payload always maps, an explicit non Product
+	 * payload never does, and an automatic Article or BlogPosting maps
+	 * only on a live WooCommerce product page. Payload choice wins over
+	 * the product mapping, so an editor override is never second
+	 * guessed by the store context.
+	 *
+	 * @param string $effectiveType Effective type for the page.
+	 * @return bool True when the Product piece owns the page.
+	 */
+	public static function mapsToProduct( string $effectiveType ): bool {
+		if ( 'Product' === $effectiveType ) {
+			return true;
+		}
+
+		if ( ! in_array( $effectiveType, [ 'Article', 'BlogPosting' ], true ) ) {
+			return false;
+		}
+
+		return self::isProductPage();
 	}
 }

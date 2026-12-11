@@ -16,6 +16,7 @@ use RankKernel\Modules\Metadata\MetaPayload;
 use RankKernel\Modules\Metadata\NoindexFlag;
 use RankKernel\Modules\Sitemaps\SitemapDate;
 use RankKernel\Modules\Sitemaps\SitemapSettings;
+use RankKernel\Modules\WooCommerce\WooSitemapRules;
 
 /**
  * Provides sitemap entries for public post types.
@@ -316,6 +317,14 @@ class PostsProvider {
 				continue;
 			}
 
+			// WooCommerce opt-in sitemap exclusions (WO-033): hidden and
+			// out-of-stock products leave the sitemap only when their
+			// toggle is on. A closed gate returns false before any product
+			// load, so default runs keep their existing query shape.
+			if ( class_exists( WooSitemapRules::class ) && WooSitemapRules::isProductExcluded( $postId ) ) {
+				continue;
+			}
+
 			$permalink = isset( $row['_permalink'] ) && is_string( $row['_permalink'] )
 				? $row['_permalink']
 				: get_permalink( $postId );
@@ -352,6 +361,13 @@ class PostsProvider {
 					// its images are skipped.
 					$this->reportFailure( $postId, $throwable );
 				}
+			}
+
+			// WooCommerce gallery merge (WO-034): resolved gallery URLs
+			// append after the content images, deduplicated and capped.
+			// A closed gate or a non-product returns the list untouched.
+			if ( class_exists( WooSitemapRules::class ) ) {
+				$images = WooSitemapRules::mergeProductGallery( $postId, $images );
 			}
 
 			$entries[] = [

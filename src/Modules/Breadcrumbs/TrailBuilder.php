@@ -14,6 +14,8 @@ defined( 'ABSPATH' ) || exit;
 
 use RankKernel\Modules\Metadata\Context;
 use RankKernel\Modules\Metadata\PrimaryTerm;
+use RankKernel\Modules\WooCommerce\WooBrandTaxonomy;
+use RankKernel\Modules\WooCommerce\WooShopResolver;
 
 /**
  * Builds the single canonical breadcrumb trail for every context.
@@ -483,6 +485,18 @@ final class TrailBuilder {
 
 		$this->addHome( $items );
 
+		// WooCommerce shop crumb (WO-005): products trail through the shop
+		// page when it exists. Null when the gate is closed, the post is
+		// not a product, or there is no shop page, so every other post
+		// type keeps its existing trail byte for byte.
+		if ( class_exists( WooShopResolver::class ) ) {
+			$shop = WooShopResolver::shopCrumb( $post );
+
+			if ( null !== $shop ) {
+				$items[] = new Item( $shop['label'], $shop['url'] );
+			}
+		}
+
 		if ( 'post' === $post['type'] ) {
 			$blog = $this->blogPageItem();
 
@@ -796,6 +810,18 @@ final class TrailBuilder {
 	private function primaryTaxonomyFor( string $postType, int $postId ): string {
 		$config = $this->settings->postTypeSettings( $postType );
 		$mapped = (string) $config['primary_taxonomy'];
+
+		// WooCommerce primary category default (WO-006): products prefer
+		// product_cat when it is usable on the post. An explicit
+		// primary_taxonomy_product mapping or PrimaryTerm preference still
+		// wins because this only fills an empty mapping.
+		if ( '' === $mapped && 'product' === $postType && class_exists( WooBrandTaxonomy::class ) ) {
+			$wooDefault = WooBrandTaxonomy::defaultPrimaryTaxonomy( $postType, $postId );
+
+			if ( '' !== $wooDefault ) {
+				return $wooDefault;
+			}
+		}
 
 		if ( '' !== $mapped && in_array( $mapped, $this->publicTaxonomies( $postType ), true ) && [] !== $this->postTerms( $postId, $mapped ) ) {
 			return $mapped;

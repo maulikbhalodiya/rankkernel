@@ -13,6 +13,12 @@ namespace RankKernel\Modules\Metadata;
 defined( 'ABSPATH' ) || exit;
 
 use RankKernel\Settings\SettingsStore;
+use RankKernel\Modules\WooCommerce\WooGate;
+use RankKernel\Modules\WooCommerce\WooGenerator;
+use RankKernel\Modules\WooCommerce\WooOgProduct;
+use RankKernel\Modules\WooCommerce\WooRobotsRules;
+use RankKernel\Modules\WooCommerce\WooTaxonomyDefaults;
+use RankKernel\Modules\WooCommerce\WooTemplates;
 use WP_Query;
 
 /**
@@ -178,6 +184,34 @@ final class HeadRenderer {
 		// Settings template fallback.
 		$template = (string) $this->settings->get( 'title_template', '%%title%% %%sep%% %%sitename%%' );
 
+		// WooCommerce product, shop and category title templates (WO-002,
+		// WO-005, WO-021): each wins only for its own context, otherwise
+		// the global template applies unchanged.
+		if ( class_exists( WooTemplates::class ) ) {
+			$wooTitle = WooTemplates::titleTemplate( $ctx->queriedId() );
+
+			if ( '' !== $wooTitle ) {
+				$template = $wooTitle;
+			} else {
+				$shopTitle = WooTemplates::shopTitleTemplate();
+
+				if ( '' !== $shopTitle ) {
+					$template = $shopTitle;
+				} elseif ( 'term' === $ctx->queriedType() && class_exists( WooTaxonomyDefaults::class ) ) {
+					$obj      = $ctx->queriedObject();
+					$taxonomy = ( is_object( $obj ) && isset( $obj->taxonomy ) && is_string( $obj->taxonomy ) ) ? $obj->taxonomy : '';
+
+					if ( '' !== $taxonomy ) {
+						$catTitle = WooTaxonomyDefaults::titleTemplate( $taxonomy );
+
+						if ( '' !== $catTitle ) {
+							$template = $catTitle;
+						}
+					}
+				}
+			}
+		}
+
 		if ( '' !== trim( $template ) ) {
 			$resolved = $this->normalizeTemplateEdges(
 				$this->replacer->replace( $ctx, $template, 'title_template' )
@@ -335,6 +369,18 @@ final class HeadRenderer {
 		// Webmaster verification.
 		$this->renderWebmasterTags();
 
+		// WooCommerce product block: price, availability and SKU
+		// (WO-009, WO-010). Self-guarded, no output off product pages or
+		// when the gate is closed.
+		if ( class_exists( WooOgProduct::class ) ) {
+			WooOgProduct::render( $ctx );
+		}
+
+		// WooCommerce generator tag, strictly opt-in (WO-032).
+		if ( class_exists( WooGenerator::class ) ) {
+			WooGenerator::render();
+		}
+
 		// R2 slot: after webmaster codes, before R4 comment, fires for Schema module.
 		do_action( 'rankkernel/head/after_tags', $ctx ); // phpcs:ignore WordPress.NamingConventions.ValidHookName.UseUnderscores -- public hook name, part of the plugin API, must stay stable.
 
@@ -423,6 +469,17 @@ final class HeadRenderer {
 	/**
 	 * Compute description resolution fallback chain.
 	 *
+	 * Precedence: payload description, then the WooCommerce template for
+	 * this context (product description template on true product pages
+	 * per WO-002 and WO-008, category description template on product
+	 * catalog term archives per WO-037, shop description template on
+	 * the shop page per WO-005), then the global description template,
+	 * then the product short description fallback, then the excerpt on
+	 * singulars or the native term description on term archives, then
+	 * the site tagline on the home posts index, else empty. Woo
+	 * templates win over the global template when set, so a configured
+	 * category template is never shadowed by the global default.
+	 *
 	 * @param Context              $ctx  Context.
 	 * @param array<string, mixed> $meta Meta payload.
 	 * @return string The result.
@@ -434,6 +491,36 @@ final class HeadRenderer {
 			return $desc;
 		}
 
+		// WooCommerce templates first (WO-002, WO-005, WO-008, WO-037):
+		// the template for this context wins over the global template
+		// when set. The product branch is guarded inside WooTemplates by
+		// the is_product() detector path, so a colliding term id on an
+		// archive never borrows the product template.
+		if ( class_exists( WooTemplates::class ) ) {
+			$wooTpl = WooTemplates::descriptionTemplate( $ctx->queriedId() );
+
+			if ( '' === $wooTpl && 'term' === $ctx->queriedType() && class_exists( WooTaxonomyDefaults::class ) ) {
+				$obj      = $ctx->queriedObject();
+				$taxonomy = ( is_object( $obj ) && isset( $obj->taxonomy ) && is_string( $obj->taxonomy ) ) ? $obj->taxonomy : '';
+
+				if ( '' !== $taxonomy ) {
+					$wooTpl = WooTaxonomyDefaults::descriptionTemplate( $taxonomy );
+				}
+			}
+
+			if ( '' === $wooTpl ) {
+				$wooTpl = WooTemplates::shopDescriptionTemplate();
+			}
+
+			if ( '' !== $wooTpl ) {
+				$resolved = $this->replacer->replace( $ctx, $wooTpl, 'description' );
+
+				if ( '' !== trim( $resolved ) ) {
+					return trim( $resolved );
+				}
+			}
+		}
+
 		// Settings description template resolved via TagsReplacer.
 		$tpl = (string) $this->settings->get( 'description_template', '' );
 
@@ -442,6 +529,20 @@ final class HeadRenderer {
 
 			if ( '' !== trim( $resolved ) ) {
 				return trim( $resolved );
+			}
+		}
+
+		// WooCommerce product short description step (WO-002, WO-008):
+		// payload and templates already missed, so the short description
+		// wins over the generic excerpt for products. The excerpt
+		// fallback below stays the last resort. Guarded inside
+		// WooTemplates by the is_product() detector path, so archives
+		// never borrow a colliding product short description.
+		if ( class_exists( WooTemplates::class ) ) {
+			$wooDesc = WooTemplates::fallbackDescription( $ctx->queriedId() );
+
+			if ( '' !== $wooDesc ) {
+				return $wooDesc;
 			}
 		}
 
@@ -574,6 +675,17 @@ final class HeadRenderer {
 		foreach ( [ 'noarchive', 'noimageindex', 'nosnippet' ] as $flag ) {
 			if ( ! empty( $robots[ $flag ] ) ) {
 				$directives[ $flag ] = true;
+			}
+		}
+
+		// WooCommerce transactional and empty-archive rules (WO-007,
+		// WO-022). Merge-only: these flags can add noindex, never clear
+		// one the payload or another plugin already set.
+		if ( class_exists( WooRobotsRules::class ) ) {
+			foreach ( WooRobotsRules::directives( $ctx ) as $flag => $add ) {
+				if ( $add ) {
+					$directives[ $flag ] = true;
+				}
 			}
 		}
 
@@ -835,6 +947,37 @@ final class HeadRenderer {
 	}
 
 	/**
+	 * Whether the context is a WooCommerce product page with the gate open.
+	 *
+	 * True only for singular product post types while the WooCommerce
+	 * module is enabled and WooCommerce is active, mirroring the
+	 * WooOgProduct gate. Anything else keeps the legacy article path, so
+	 * a closed gate or a missing product leaves existing output untouched.
+	 *
+	 * @param Context $ctx Request context.
+	 * @return bool True only on an active-module product page.
+	 */
+	private function isWooProductPage( Context $ctx ): bool {
+		if ( 'post' !== $ctx->queriedType() ) {
+			return false;
+		}
+
+		if ( $ctx->queriedId() <= 0 ) {
+			return false;
+		}
+
+		if ( ! class_exists( WooGate::class ) || ! WooGate::active() ) {
+			return false;
+		}
+
+		if ( ! function_exists( 'get_post_type' ) ) {
+			return false;
+		}
+
+		return 'product' === get_post_type( $ctx->queriedId() );
+	}
+
+	/**
 	 * Render OG tags.
 	 *
 	 * @param Context              $ctx         Context.
@@ -882,13 +1025,19 @@ final class HeadRenderer {
 		// A static front page is singular yet resolves to the 'home' queried type.
 		// Both the default og:type and the article:* gate must follow queriedType()
 		// rather than isSingular(), while an explicit og.type override still wins.
+		// WooCommerce product pages are the product vertical: the product:*
+		// block (WO-009) belongs to og:type product (Shopify/Etsy/Rank Math
+		// convention, Pinterest requires product), so article must not label
+		// them and article:* tags must stay off them. Module off keeps the
+		// legacy article behavior byte-identical.
 		$isArticleContext = 'post' === $ctx->queriedType();
+		$isWooProduct     = $isArticleContext && $this->isWooProductPage( $ctx );
 
 		// og:type.
 		$ogType = isset( $og['type'] ) ? trim( (string) $og['type'] ) : '';
 
 		if ( '' === $ogType ) {
-			$ogType = $isArticleContext ? 'article' : 'website';
+			$ogType = $isWooProduct ? 'product' : ( $isArticleContext ? 'article' : 'website' );
 		}
 
 		if ( '' !== $ogType ) {
@@ -939,7 +1088,7 @@ final class HeadRenderer {
 			echo '<meta property="og:locale" content="' . esc_attr( $locale ) . '" />' . "\n";
 		}
 
-		if ( $isArticleContext ) {
+		if ( $isArticleContext && ! $isWooProduct ) {
 			$postId = $ctx->queriedId();
 
 			if ( $postId > 0 ) {
