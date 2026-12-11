@@ -124,7 +124,17 @@ final class ElementorFaq {
 			return $graph;
 		}
 
-		$questions = $this->extractQuestions( $postId );
+		if ( class_exists( '\RankKernel\Modules\Elementor\ElementorContent' ) ) {
+			$result = ElementorContent::extract( $postId );
+
+			if ( ! empty( $result['truncated'] ) ) {
+				return $graph;
+			}
+
+			$questions = $this->sanitizeRows( $result['faq'] );
+		} else {
+			$questions = $this->extractQuestions( $postId );
+		}
 
 		if ( [] === $questions ) {
 			return $graph;

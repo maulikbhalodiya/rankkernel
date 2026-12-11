@@ -219,4 +219,46 @@ final class ElementorFaqTest extends TestCase {
 
 		$this->expectNotToPerformAssertions();
 	}
+
+	/**
+	 * Test truncated extraction skips the FAQ merge.
+	 */
+	public function test_truncated_extraction_skips_faq_merge(): void {
+		$nodes   = [];
+		$nodes[] = [
+			'id'         => 'a1',
+			'elType'     => 'widget',
+			'widgetType' => 'accordion',
+			'settings'   => [
+				'rankkernel_add_faq_schema' => 'yes',
+				'tabs'                      => [
+					[
+						'tab_title'   => 'Capped question?',
+						'tab_content' => '<p>Capped answer.</p>',
+					],
+				],
+			],
+			'elements'   => [],
+		];
+
+		for ( $i = 0; 2000 > $i; ++$i ) {
+			$nodes[] = [
+				'id'         => 'h' . $i,
+				'elType'     => 'widget',
+				'widgetType' => 'heading',
+				'settings'   => [
+					'title'       => 'T' . $i,
+					'header_size' => 'h2',
+				],
+				'elements'   => [],
+			];
+		}
+
+		$this->meta['_elementor_data'] = $nodes;
+
+		$faq = new ElementorFaq();
+
+		$this->assertNotEmpty( $faq->extractQuestions( 42 ) );
+		$this->assertSame( [], $faq->mergeFaq( [], self::singularContext() ) );
+	}
 }

@@ -108,7 +108,7 @@ final class ElementorContent {
 	 * menu anchors. CSS, ids, config, and URLs are never counted as text.
 	 *
 	 * @param int $postId Post id.
-	 * @return array{html: string, text: string, headings: array<int, array{level: int, text: string}>, links: array<int, array{url: string, text: string}>, images: array<int, array{src: string, alt: string, attachment_id: int}>, faq: array<int, array{question: string, answer: string}>} Structured facts.
+	 * @return array{html: string, text: string, headings: array<int, array{level: int, text: string}>, links: array<int, array{url: string, text: string}>, images: array<int, array{src: string, alt: string, attachment_id: int}>, faq: array<int, array{question: string, answer: string}>, truncated: bool, truncated_fields: array<int, string>} Structured facts.
 	 */
 	public static function extract( int $postId ): array {
 		if ( $postId <= 0 || ! function_exists( 'get_post_meta' ) ) {
@@ -133,33 +133,38 @@ final class ElementorContent {
 			'images'         => [],
 			'faq'            => [],
 			'shortcodeChars' => 0,
+			'truncated'      => [],
 		];
 
 		self::walkElements( $elements, 0, $state );
 
 		return [
-			'html'     => implode( "\n", $state['html'] ),
-			'text'     => implode( "\n", $state['text'] ),
-			'headings' => $state['headings'],
-			'links'    => $state['links'],
-			'images'   => $state['images'],
-			'faq'      => $state['faq'],
+			'html'             => implode( "\n", $state['html'] ),
+			'text'             => implode( "\n", $state['text'] ),
+			'headings'         => $state['headings'],
+			'links'            => $state['links'],
+			'images'           => $state['images'],
+			'faq'              => $state['faq'],
+			'truncated'        => [] !== $state['truncated'],
+			'truncated_fields' => array_values( array_unique( $state['truncated'] ) ),
 		];
 	}
 
 	/**
 	 * Empty extraction result.
 	 *
-	 * @return array{html: string, text: string, headings: array<int, array{level: int, text: string}>, links: array<int, array{url: string, text: string}>, images: array<int, array{src: string, alt: string, attachment_id: int}>, faq: array<int, array{question: string, answer: string}>} Empty facts.
+	 * @return array{html: string, text: string, headings: array<int, array{level: int, text: string}>, links: array<int, array{url: string, text: string}>, images: array<int, array{src: string, alt: string, attachment_id: int}>, faq: array<int, array{question: string, answer: string}>, truncated: bool, truncated_fields: array<int, string>} Empty facts.
 	 */
 	private static function emptyResult(): array {
 		return [
-			'html'     => '',
-			'text'     => '',
-			'headings' => [],
-			'links'    => [],
-			'images'   => [],
-			'faq'      => [],
+			'html'             => '',
+			'text'             => '',
+			'headings'         => [],
+			'links'            => [],
+			'images'           => [],
+			'faq'              => [],
+			'truncated'        => false,
+			'truncated_fields' => [],
 		];
 	}
 
@@ -255,17 +260,21 @@ final class ElementorContent {
 	/**
 	 * Walk a sibling list of elements.
 	 *
-	 * @param array<int, mixed>                                                                                                                                                                                                                                                                                                                                                                                         $elements Sibling nodes.
-	 * @param int                                                                                                                                                                                                                                                                                                                                                                                                       $depth    Current depth, top level is zero.
-	 * @param array{nodes: int, seen: array<string, true>, textChars: int, linkImageCount: int, html: array<int, string>, text: array<int, string>, headings: array<int, array{level: int, text: string}>, links: array<int, array{url: string, text: string}>, images: array<int, array{src: string, alt: string, attachment_id: int}>, faq: array<int, array{question: string, answer: string}>, shortcodeChars: int} $state   Walker state, updated in place.
+	 * @param array<int, mixed>                                                                                                                                                                                                                                                                                                                                                                                                                        $elements Sibling nodes.
+	 * @param int                                                                                                                                                                                                                                                                                                                                                                                                                                      $depth    Current depth, top level is zero.
+	 * @param array{nodes: int, seen: array<string, true>, textChars: int, linkImageCount: int, html: array<int, string>, text: array<int, string>, headings: array<int, array{level: int, text: string}>, links: array<int, array{url: string, text: string}>, images: array<int, array{src: string, alt: string, attachment_id: int}>, faq: array<int, array{question: string, answer: string}>, shortcodeChars: int, truncated: array<int, string>} $state   Walker state, updated in place.
 	 */
 	private static function walkElements( array $elements, int $depth, array &$state ): void {
 		if ( $depth > self::MAX_DEPTH ) {
+			self::markTruncated( $state, 'depth' );
+
 			return;
 		}
 
 		foreach ( $elements as $child ) {
 			if ( self::MAX_NODES <= $state['nodes'] ) {
+				self::markTruncated( $state, 'nodes' );
+
 				return;
 			}
 
@@ -276,9 +285,9 @@ final class ElementorContent {
 	/**
 	 * Walk one element node, then its children in document order.
 	 *
-	 * @param mixed                                                                                                                                                                                                                                                                                                                                                                                                     $element Single element node.
-	 * @param int                                                                                                                                                                                                                                                                                                                                                                                                       $depth   Current depth, top level is zero.
-	 * @param array{nodes: int, seen: array<string, true>, textChars: int, linkImageCount: int, html: array<int, string>, text: array<int, string>, headings: array<int, array{level: int, text: string}>, links: array<int, array{url: string, text: string}>, images: array<int, array{src: string, alt: string, attachment_id: int}>, faq: array<int, array{question: string, answer: string}>, shortcodeChars: int} $state   Walker state, updated in place.
+	 * @param mixed                                                                                                                                                                                                                                                                                                                                                                                                                                    $element Single element node.
+	 * @param int                                                                                                                                                                                                                                                                                                                                                                                                                                      $depth   Current depth, top level is zero.
+	 * @param array{nodes: int, seen: array<string, true>, textChars: int, linkImageCount: int, html: array<int, string>, text: array<int, string>, headings: array<int, array{level: int, text: string}>, links: array<int, array{url: string, text: string}>, images: array<int, array{src: string, alt: string, attachment_id: int}>, faq: array<int, array{question: string, answer: string}>, shortcodeChars: int, truncated: array<int, string>} $state   Walker state, updated in place.
 	 */
 	private static function walkElement( mixed $element, int $depth, array &$state ): void {
 		if ( ! is_array( $element ) ) {
@@ -286,10 +295,14 @@ final class ElementorContent {
 		}
 
 		if ( $depth > self::MAX_DEPTH ) {
+			self::markTruncated( $state, 'depth' );
+
 			return;
 		}
 
 		if ( self::MAX_NODES <= $state['nodes'] ) {
+			self::markTruncated( $state, 'nodes' );
+
 			return;
 		}
 
@@ -333,9 +346,9 @@ final class ElementorContent {
 	 * Unknown widget types contribute nothing, so third-party widgets can
 	 * never leak ids or config into text.
 	 *
-	 * @param string                                                                                                                                                                                                                                                                                                                                                                                                    $widget   Widget type, e.g. heading.
-	 * @param array<string,mixed>                                                                                                                                                                                                                                                                                                                                                                                       $settings Widget settings.
-	 * @param array{nodes: int, seen: array<string, true>, textChars: int, linkImageCount: int, html: array<int, string>, text: array<int, string>, headings: array<int, array{level: int, text: string}>, links: array<int, array{url: string, text: string}>, images: array<int, array{src: string, alt: string, attachment_id: int}>, faq: array<int, array{question: string, answer: string}>, shortcodeChars: int} $state    Walker state, updated in place.
+	 * @param string                                                                                                                                                                                                                                                                                                                                                                                                                                   $widget   Widget type, e.g. heading.
+	 * @param array<string,mixed>                                                                                                                                                                                                                                                                                                                                                                                                                      $settings Widget settings.
+	 * @param array{nodes: int, seen: array<string, true>, textChars: int, linkImageCount: int, html: array<int, string>, text: array<int, string>, headings: array<int, array{level: int, text: string}>, links: array<int, array{url: string, text: string}>, images: array<int, array{src: string, alt: string, attachment_id: int}>, faq: array<int, array{question: string, answer: string}>, shortcodeChars: int, truncated: array<int, string>} $state    Walker state, updated in place.
 	 */
 	private static function processWidget( string $widget, array $settings, array &$state ): void {
 		switch ( $widget ) {
@@ -415,8 +428,8 @@ final class ElementorContent {
 	/**
 	 * Extract an image widget: image entry, caption text, link.
 	 *
-	 * @param array<string,mixed>                                                                                                                                                                                                                                                                                                                                                                                       $settings Widget settings.
-	 * @param array{nodes: int, seen: array<string, true>, textChars: int, linkImageCount: int, html: array<int, string>, text: array<int, string>, headings: array<int, array{level: int, text: string}>, links: array<int, array{url: string, text: string}>, images: array<int, array{src: string, alt: string, attachment_id: int}>, faq: array<int, array{question: string, answer: string}>, shortcodeChars: int} $state    Walker state, updated in place.
+	 * @param array<string,mixed>                                                                                                                                                                                                                                                                                                                                                                                                                      $settings Widget settings.
+	 * @param array{nodes: int, seen: array<string, true>, textChars: int, linkImageCount: int, html: array<int, string>, text: array<int, string>, headings: array<int, array{level: int, text: string}>, links: array<int, array{url: string, text: string}>, images: array<int, array{src: string, alt: string, attachment_id: int}>, faq: array<int, array{question: string, answer: string}>, shortcodeChars: int, truncated: array<int, string>} $state    Walker state, updated in place.
 	 */
 	private static function processImageWidget( array $settings, array &$state ): void {
 		$image = self::resolved( $settings, 'image' );
@@ -440,8 +453,8 @@ final class ElementorContent {
 	/**
 	 * Extract an icon-list widget repeater.
 	 *
-	 * @param array<string,mixed>                                                                                                                                                                                                                                                                                                                                                                                       $settings Widget settings.
-	 * @param array{nodes: int, seen: array<string, true>, textChars: int, linkImageCount: int, html: array<int, string>, text: array<int, string>, headings: array<int, array{level: int, text: string}>, links: array<int, array{url: string, text: string}>, images: array<int, array{src: string, alt: string, attachment_id: int}>, faq: array<int, array{question: string, answer: string}>, shortcodeChars: int} $state    Walker state, updated in place.
+	 * @param array<string,mixed>                                                                                                                                                                                                                                                                                                                                                                                                                      $settings Widget settings.
+	 * @param array{nodes: int, seen: array<string, true>, textChars: int, linkImageCount: int, html: array<int, string>, text: array<int, string>, headings: array<int, array{level: int, text: string}>, links: array<int, array{url: string, text: string}>, images: array<int, array{src: string, alt: string, attachment_id: int}>, faq: array<int, array{question: string, answer: string}>, shortcodeChars: int, truncated: array<int, string>} $state    Walker state, updated in place.
 	 */
 	private static function processIconList( array $settings, array &$state ): void {
 		$items = self::resolved( $settings, 'icon_list' );
@@ -473,8 +486,8 @@ final class ElementorContent {
 	/**
 	 * Extract icon-box and image-box widgets.
 	 *
-	 * @param array<string,mixed>                                                                                                                                                                                                                                                                                                                                                                                       $settings Widget settings.
-	 * @param array{nodes: int, seen: array<string, true>, textChars: int, linkImageCount: int, html: array<int, string>, text: array<int, string>, headings: array<int, array{level: int, text: string}>, links: array<int, array{url: string, text: string}>, images: array<int, array{src: string, alt: string, attachment_id: int}>, faq: array<int, array{question: string, answer: string}>, shortcodeChars: int} $state    Walker state, updated in place.
+	 * @param array<string,mixed>                                                                                                                                                                                                                                                                                                                                                                                                                      $settings Widget settings.
+	 * @param array{nodes: int, seen: array<string, true>, textChars: int, linkImageCount: int, html: array<int, string>, text: array<int, string>, headings: array<int, array{level: int, text: string}>, links: array<int, array{url: string, text: string}>, images: array<int, array{src: string, alt: string, attachment_id: int}>, faq: array<int, array{question: string, answer: string}>, shortcodeChars: int, truncated: array<int, string>} $state    Walker state, updated in place.
 	 */
 	private static function processBox( array $settings, array &$state ): void {
 		$title = self::cleanInline( self::resolvedString( $settings, 'title_text' ) );
@@ -491,8 +504,8 @@ final class ElementorContent {
 	/**
 	 * Extract an image-gallery widget.
 	 *
-	 * @param array<string,mixed>                                                                                                                                                                                                                                                                                                                                                                                       $settings Widget settings.
-	 * @param array{nodes: int, seen: array<string, true>, textChars: int, linkImageCount: int, html: array<int, string>, text: array<int, string>, headings: array<int, array{level: int, text: string}>, links: array<int, array{url: string, text: string}>, images: array<int, array{src: string, alt: string, attachment_id: int}>, faq: array<int, array{question: string, answer: string}>, shortcodeChars: int} $state    Walker state, updated in place.
+	 * @param array<string,mixed>                                                                                                                                                                                                                                                                                                                                                                                                                      $settings Widget settings.
+	 * @param array{nodes: int, seen: array<string, true>, textChars: int, linkImageCount: int, html: array<int, string>, text: array<int, string>, headings: array<int, array{level: int, text: string}>, links: array<int, array{url: string, text: string}>, images: array<int, array{src: string, alt: string, attachment_id: int}>, faq: array<int, array{question: string, answer: string}>, shortcodeChars: int, truncated: array<int, string>} $state    Walker state, updated in place.
 	 */
 	private static function processGallery( array $settings, array &$state ): void {
 		$gallery = self::resolved( $settings, 'wp_gallery' );
@@ -530,8 +543,8 @@ final class ElementorContent {
 	/**
 	 * Extract an image-carousel widget.
 	 *
-	 * @param array<string,mixed>                                                                                                                                                                                                                                                                                                                                                                                       $settings Widget settings.
-	 * @param array{nodes: int, seen: array<string, true>, textChars: int, linkImageCount: int, html: array<int, string>, text: array<int, string>, headings: array<int, array{level: int, text: string}>, links: array<int, array{url: string, text: string}>, images: array<int, array{src: string, alt: string, attachment_id: int}>, faq: array<int, array{question: string, answer: string}>, shortcodeChars: int} $state    Walker state, updated in place.
+	 * @param array<string,mixed>                                                                                                                                                                                                                                                                                                                                                                                                                      $settings Widget settings.
+	 * @param array{nodes: int, seen: array<string, true>, textChars: int, linkImageCount: int, html: array<int, string>, text: array<int, string>, headings: array<int, array{level: int, text: string}>, links: array<int, array{url: string, text: string}>, images: array<int, array{src: string, alt: string, attachment_id: int}>, faq: array<int, array{question: string, answer: string}>, shortcodeChars: int, truncated: array<int, string>} $state    Walker state, updated in place.
 	 */
 	private static function processCarousel( array $settings, array &$state ): void {
 		$slides = self::resolved( $settings, 'carousel' );
@@ -576,8 +589,8 @@ final class ElementorContent {
 	 * Nested accordions are intentionally out of scope: their answers
 	 * live in child containers that need frontend rendering to resolve.
 	 *
-	 * @param array<string,mixed>                                                                                                                                                                                                                                                                                                                                                                                       $settings Widget settings.
-	 * @param array{nodes: int, seen: array<string, true>, textChars: int, linkImageCount: int, html: array<int, string>, text: array<int, string>, headings: array<int, array{level: int, text: string}>, links: array<int, array{url: string, text: string}>, images: array<int, array{src: string, alt: string, attachment_id: int}>, faq: array<int, array{question: string, answer: string}>, shortcodeChars: int} $state    Walker state, updated in place.
+	 * @param array<string,mixed>                                                                                                                                                                                                                                                                                                                                                                                                                      $settings Widget settings.
+	 * @param array{nodes: int, seen: array<string, true>, textChars: int, linkImageCount: int, html: array<int, string>, text: array<int, string>, headings: array<int, array{level: int, text: string}>, links: array<int, array{url: string, text: string}>, images: array<int, array{src: string, alt: string, attachment_id: int}>, faq: array<int, array{question: string, answer: string}>, shortcodeChars: int, truncated: array<int, string>} $state    Walker state, updated in place.
 	 */
 	private static function processFaqWidget( array $settings, array &$state ): void {
 		$tabs = self::resolved( $settings, 'tabs' );
@@ -635,8 +648,8 @@ final class ElementorContent {
 	/**
 	 * Extract a testimonial widget.
 	 *
-	 * @param array<string,mixed>                                                                                                                                                                                                                                                                                                                                                                                       $settings Widget settings.
-	 * @param array{nodes: int, seen: array<string, true>, textChars: int, linkImageCount: int, html: array<int, string>, text: array<int, string>, headings: array<int, array{level: int, text: string}>, links: array<int, array{url: string, text: string}>, images: array<int, array{src: string, alt: string, attachment_id: int}>, faq: array<int, array{question: string, answer: string}>, shortcodeChars: int} $state    Walker state, updated in place.
+	 * @param array<string,mixed>                                                                                                                                                                                                                                                                                                                                                                                                                      $settings Widget settings.
+	 * @param array{nodes: int, seen: array<string, true>, textChars: int, linkImageCount: int, html: array<int, string>, text: array<int, string>, headings: array<int, array{level: int, text: string}>, links: array<int, array{url: string, text: string}>, images: array<int, array{src: string, alt: string, attachment_id: int}>, faq: array<int, array{question: string, answer: string}>, shortcodeChars: int, truncated: array<int, string>} $state    Walker state, updated in place.
 	 */
 	private static function processTestimonial( array $settings, array &$state ): void {
 		$content = self::cleanText( self::testimonialField( $settings, 'content' ) );
@@ -969,8 +982,8 @@ final class ElementorContent {
 	/**
 	 * Append cleaned text to the result, honouring the character cap.
 	 *
-	 * @param array{nodes: int, seen: array<string, true>, textChars: int, linkImageCount: int, html: array<int, string>, text: array<int, string>, headings: array<int, array{level: int, text: string}>, links: array<int, array{url: string, text: string}>, images: array<int, array{src: string, alt: string, attachment_id: int}>, faq: array<int, array{question: string, answer: string}>, shortcodeChars: int} $state Walker state, updated in place.
-	 * @param string                                                                                                                                                                                                                                                                                                                                                                                                    $clean Cleaned text.
+	 * @param array{nodes: int, seen: array<string, true>, textChars: int, linkImageCount: int, html: array<int, string>, text: array<int, string>, headings: array<int, array{level: int, text: string}>, links: array<int, array{url: string, text: string}>, images: array<int, array{src: string, alt: string, attachment_id: int}>, faq: array<int, array{question: string, answer: string}>, shortcodeChars: int, truncated: array<int, string>} $state Walker state, updated in place.
+	 * @param string                                                                                                                                                                                                                                                                                                                                                                                                                                   $clean Cleaned text.
 	 * @return string Piece actually stored, possibly truncated, or empty.
 	 */
 	private static function appendText( array &$state, string $clean ): string {
@@ -981,6 +994,8 @@ final class ElementorContent {
 		$remaining = self::MAX_TEXT_CHARS - $state['textChars'];
 
 		if ( 0 >= $remaining ) {
+			self::markTruncated( $state, 'text' );
+
 			return '';
 		}
 
@@ -988,6 +1003,10 @@ final class ElementorContent {
 
 		if ( '' === $piece ) {
 			return '';
+		}
+
+		if ( self::charLength( $piece ) < self::charLength( $clean ) ) {
+			self::markTruncated( $state, 'text' );
 		}
 
 		$state['text'][]     = $piece;
@@ -999,8 +1018,8 @@ final class ElementorContent {
 	/**
 	 * Append a text block to text and HTML.
 	 *
-	 * @param array{nodes: int, seen: array<string, true>, textChars: int, linkImageCount: int, html: array<int, string>, text: array<int, string>, headings: array<int, array{level: int, text: string}>, links: array<int, array{url: string, text: string}>, images: array<int, array{src: string, alt: string, attachment_id: int}>, faq: array<int, array{question: string, answer: string}>, shortcodeChars: int} $state Walker state, updated in place.
-	 * @param string                                                                                                                                                                                                                                                                                                                                                                                                    $clean Cleaned text.
+	 * @param array{nodes: int, seen: array<string, true>, textChars: int, linkImageCount: int, html: array<int, string>, text: array<int, string>, headings: array<int, array{level: int, text: string}>, links: array<int, array{url: string, text: string}>, images: array<int, array{src: string, alt: string, attachment_id: int}>, faq: array<int, array{question: string, answer: string}>, shortcodeChars: int, truncated: array<int, string>} $state Walker state, updated in place.
+	 * @param string                                                                                                                                                                                                                                                                                                                                                                                                                                   $clean Cleaned text.
 	 */
 	private static function addText( array &$state, string $clean ): void {
 		$piece = self::appendText( $state, $clean );
@@ -1015,9 +1034,9 @@ final class ElementorContent {
 	/**
 	 * Record a heading plus its text and HTML.
 	 *
-	 * @param array{nodes: int, seen: array<string, true>, textChars: int, linkImageCount: int, html: array<int, string>, text: array<int, string>, headings: array<int, array{level: int, text: string}>, links: array<int, array{url: string, text: string}>, images: array<int, array{src: string, alt: string, attachment_id: int}>, faq: array<int, array{question: string, answer: string}>, shortcodeChars: int} $state Walker state, updated in place.
-	 * @param int                                                                                                                                                                                                                                                                                                                                                                                                       $level Heading level.
-	 * @param string                                                                                                                                                                                                                                                                                                                                                                                                    $clean Cleaned single-line heading text.
+	 * @param array{nodes: int, seen: array<string, true>, textChars: int, linkImageCount: int, html: array<int, string>, text: array<int, string>, headings: array<int, array{level: int, text: string}>, links: array<int, array{url: string, text: string}>, images: array<int, array{src: string, alt: string, attachment_id: int}>, faq: array<int, array{question: string, answer: string}>, shortcodeChars: int, truncated: array<int, string>} $state Walker state, updated in place.
+	 * @param int                                                                                                                                                                                                                                                                                                                                                                                                                                      $level Heading level.
+	 * @param string                                                                                                                                                                                                                                                                                                                                                                                                                                   $clean Cleaned single-line heading text.
 	 */
 	private static function addHeading( array &$state, int $level, string $clean ): void {
 		if ( '' === $clean ) {
@@ -1042,9 +1061,9 @@ final class ElementorContent {
 	/**
 	 * Record a link. Empty URLs are skipped; validation is the consumer's job.
 	 *
-	 * @param array{nodes: int, seen: array<string, true>, textChars: int, linkImageCount: int, html: array<int, string>, text: array<int, string>, headings: array<int, array{level: int, text: string}>, links: array<int, array{url: string, text: string}>, images: array<int, array{src: string, alt: string, attachment_id: int}>, faq: array<int, array{question: string, answer: string}>, shortcodeChars: int} $state Walker state, updated in place.
-	 * @param string                                                                                                                                                                                                                                                                                                                                                                                                    $url   Raw URL.
-	 * @param string                                                                                                                                                                                                                                                                                                                                                                                                    $text  Cleaned anchor text, possibly empty.
+	 * @param array{nodes: int, seen: array<string, true>, textChars: int, linkImageCount: int, html: array<int, string>, text: array<int, string>, headings: array<int, array{level: int, text: string}>, links: array<int, array{url: string, text: string}>, images: array<int, array{src: string, alt: string, attachment_id: int}>, faq: array<int, array{question: string, answer: string}>, shortcodeChars: int, truncated: array<int, string>} $state Walker state, updated in place.
+	 * @param string                                                                                                                                                                                                                                                                                                                                                                                                                                   $url   Raw URL.
+	 * @param string                                                                                                                                                                                                                                                                                                                                                                                                                                   $text  Cleaned anchor text, possibly empty.
 	 */
 	private static function addLink( array &$state, string $url, string $text ): void {
 		$url = trim( $url );
@@ -1054,6 +1073,8 @@ final class ElementorContent {
 		}
 
 		if ( self::MAX_LINKS_IMAGES <= $state['linkImageCount'] ) {
+			self::markTruncated( $state, 'links-images' );
+
 			return;
 		}
 
@@ -1069,13 +1090,15 @@ final class ElementorContent {
 	/**
 	 * Record an image.
 	 *
-	 * @param array{nodes: int, seen: array<string, true>, textChars: int, linkImageCount: int, html: array<int, string>, text: array<int, string>, headings: array<int, array{level: int, text: string}>, links: array<int, array{url: string, text: string}>, images: array<int, array{src: string, alt: string, attachment_id: int}>, faq: array<int, array{question: string, answer: string}>, shortcodeChars: int} $state        Walker state, updated in place.
-	 * @param string                                                                                                                                                                                                                                                                                                                                                                                                    $src          Image URL, possibly empty for id-only items.
-	 * @param string                                                                                                                                                                                                                                                                                                                                                                                                    $alt          Alt text, possibly empty.
-	 * @param int                                                                                                                                                                                                                                                                                                                                                                                                       $attachmentId Attachment id, zero when unknown.
+	 * @param array{nodes: int, seen: array<string, true>, textChars: int, linkImageCount: int, html: array<int, string>, text: array<int, string>, headings: array<int, array{level: int, text: string}>, links: array<int, array{url: string, text: string}>, images: array<int, array{src: string, alt: string, attachment_id: int}>, faq: array<int, array{question: string, answer: string}>, shortcodeChars: int, truncated: array<int, string>} $state        Walker state, updated in place.
+	 * @param string                                                                                                                                                                                                                                                                                                                                                                                                                                   $src          Image URL, possibly empty for id-only items.
+	 * @param string                                                                                                                                                                                                                                                                                                                                                                                                                                   $alt          Alt text, possibly empty.
+	 * @param int                                                                                                                                                                                                                                                                                                                                                                                                                                      $attachmentId Attachment id, zero when unknown.
 	 */
 	private static function addImage( array &$state, string $src, string $alt, int $attachmentId ): void {
 		if ( self::MAX_LINKS_IMAGES <= $state['linkImageCount'] ) {
+			self::markTruncated( $state, 'links-images' );
+
 			return;
 		}
 
@@ -1113,6 +1136,18 @@ final class ElementorContent {
 		}
 
 		return strlen( $text );
+	}
+
+	/**
+	 * Record which cap truncated the extraction.
+	 *
+	 * @param array{nodes: int, seen: array<string, true>, textChars: int, linkImageCount: int, html: array<int, string>, text: array<int, string>, headings: array<int, array{level: int, text: string}>, links: array<int, array{url: string, text: string}>, images: array<int, array{src: string, alt: string, attachment_id: int}>, faq: array<int, array{question: string, answer: string}>, shortcodeChars: int, truncated: array<int, string>} $state  Walker state, updated in place.
+	 * @param string                                                                                                                                                                                                                                                                                                                                                                                                                                   $reason Which cap was hit: depth, nodes, text or links-images.
+	 */
+	private static function markTruncated( array &$state, string $reason ): void {
+		if ( ! in_array( $reason, $state['truncated'], true ) ) {
+			$state['truncated'][] = $reason;
+		}
 	}
 
 	/**

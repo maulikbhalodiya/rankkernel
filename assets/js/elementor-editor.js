@@ -1002,13 +1002,15 @@
 
 	/**
 	 * Collect visible editor text, capped at MAX_TEXT_NODES nodes.
-	 * Overlay chrome and hidden nodes are excluded.
+	 * Overlay chrome and hidden nodes are excluded. Returns the text
+	 * plus whether the node cap cut the collection short.
 	 */
 	function collectEditorText( root ) {
 		var out = [];
+		var truncated = false;
 
 		if ( ! root ) {
-			return '';
+			return { text: '', truncated: false };
 		}
 
 		try {
@@ -1048,11 +1050,13 @@
 
 				node = walker.nextNode();
 			}
+
+			truncated = count >= MAX_TEXT_NODES && null !== node;
 		} catch ( e ) {
-			return out.join( '\n' );
+			return { text: out.join( '\n' ), truncated: false };
 		}
 
-		return out.join( '\n' );
+		return { text: out.join( '\n' ), truncated: truncated };
 	}
 
 	/* ------------------------------------------------------------------ */
@@ -2090,7 +2094,7 @@
 		var analysisTimer = null;
 		var lastSignature = '';
 
-		function renderScore( result ) {
+		function renderScore( result, partial ) {
 			while ( score.firstChild ) {
 				score.removeChild( score.firstChild );
 			}
@@ -2103,6 +2107,13 @@
 
 			score.setAttribute( 'data-rk-band', result.band || 'none' );
 			score.appendChild( document.createTextNode( String( result.score ) + ' / 100' ) );
+
+			if ( partial ) {
+				var note = document.createElement( 'p' );
+				note.className = 'rk-el-partial';
+				note.appendChild( document.createTextNode( translate( 'Analysis is based on partial content: the page exceeds the collectible size.' ) ) );
+				score.appendChild( note );
+			}
 		}
 
 		function scheduleAnalysis() {
@@ -2144,7 +2155,8 @@
 				applyPath( merged, {}, path, pending[ path ] );
 			} );
 
-			var content = collectEditorText( previewRoot() );
+			var collected = collectEditorText( previewRoot() );
+			var content = collected.text;
 			var slug = pending.hasOwnProperty( 'slug' ) ? String( pending.slug ) : store.getSlug();
 
 			var input = bridge.buildInput( {
@@ -2175,11 +2187,11 @@
 				return;
 			}
 
-			renderScore( result );
+			renderScore( result, collected.truncated );
 		}
 
 		renderSerp();
-		renderScore( null );
+		renderScore( null, false );
 		refreshStatus();
 		scheduleAnalysis();
 

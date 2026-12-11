@@ -414,3 +414,84 @@ test( 'status transitions reach the onStatus subscriber, including failure', asy
 	assert.equal( store.getStatus(), 'saved' );
 	assert.ok( seen.some( ( entry ) => entry[ 0 ] === 'saved' ), 'expected a saved status' );
 } );
+
+test( 'slow first flush then newer edit converges on the newer write', async () => {
+	const { store, fetch } = storeForTest();
+
+	store.setDraft( 'title', 'Slow value' );
+
+	const first = store.flush();
+
+	assert.equal( fetch.calls.length, 1 );
+
+	store.setDraft( 'title', 'Newer value' );
+
+	const second = store.flush();
+
+	assert.equal( fetch.calls.length, 2 );
+
+	/* The server receives both writes in order. */
+	assert.equal( payloadOf( fetch.calls[ 0 ] ).meta._rankkernel_meta_data.title, 'Slow value' );
+	assert.equal( payloadOf( fetch.calls[ 1 ] ).meta._rankkernel_meta_data.title, 'Newer value' );
+
+	/* The stale first response must not clobber the newer write. */
+	fetch.responders[ 0 ].resolve( okResponse( { meta: { _rankkernel_meta_data: { title: 'Slow value' } } } ) );
+
+	const firstOutcome = await first;
+
+	await flushMicrotasks();
+	assert.deepEqual( plain( firstOutcome ), { ignored: true } );
+
+	fetch.responders[ 1 ].resolve( okResponse( { meta: { _rankkernel_meta_data: { title: 'Newer value' } } } ) );
+
+	const secondOutcome = await second;
+
+	await flushMicrotasks();
+	assert.deepEqual( plain( secondOutcome ), { saved: true } );
+	assert.equal( store.getMeta().title, 'Newer value' );
+	assert.equal( store.getStatus(), 'saved' );
+} );
+
+function textNodeForCollector( value ) {
+	return { nodeValue: value, parentNode: { tagName: 'P' } };
+}
+
+function collectorApi() {
+	const doc = fakeDocument();
+
+	doc.createTreeWalker = function ( root ) {
+		let index = -1;
+		const list = root.__nodes || [];
+
+		return {
+			nextNode() {
+				index += 1;
+
+				return index < list.length ? list[ index ] : null;
+			}
+		};
+	};
+
+	return run( { document: doc } ).api;
+}
+
+test( 'collectEditorText flags truncation only when the node cap is hit', () => {
+	const api = collectorApi();
+	const cap = api.MAX_TEXT_NODES;
+
+	const small = api.collectEditorText( { __nodes: [ textNodeForCollector( 'one' ), textNodeForCollector( 'two' ) ] } );
+
+	assert.equal( small.text, 'one\ntwo' );
+	assert.equal( small.truncated, false );
+
+	const big = [];
+
+	for ( let i = 0; i < cap + 5; i++ ) {
+		big.push( textNodeForCollector( 'w' + i ) );
+	}
+
+	const capped = api.collectEditorText( { __nodes: big } );
+
+	assert.equal( capped.truncated, true );
+	assert.equal( capped.text.split( '\n' ).length, cap );
+} );

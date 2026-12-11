@@ -133,12 +133,14 @@ final class ElementorContentTest extends TestCase {
 	public function test_extract_returns_empty_when_no_meta(): void {
 		$this->assertSame(
 			[
-				'html'     => '',
-				'text'     => '',
-				'headings' => [],
-				'links'    => [],
-				'images'   => [],
-				'faq'      => [],
+				'html'             => '',
+				'text'             => '',
+				'headings'         => [],
+				'links'            => [],
+				'images'           => [],
+				'faq'              => [],
+				'truncated'        => false,
+				'truncated_fields' => [],
 			],
 			ElementorContent::extract( 11 )
 		);
@@ -520,6 +522,142 @@ final class ElementorContentTest extends TestCase {
 		$this->assertCount( ElementorContent::MAX_NODES, $result['headings'] );
 		$this->assertSame( 'T0', $result['headings'][0]['text'] );
 		$this->assertSame( 'T1999', $result['headings'][1999]['text'] );
+	}
+
+	/**
+	 * Test the node cap reports truncation with the nodes reason.
+	 */
+	public function test_extract_reports_truncation_when_nodes_capped(): void {
+		$elements = [];
+
+		for ( $i = 0; 2001 > $i; ++$i ) {
+			$elements[] = self::el(
+				'n' . $i,
+				'heading',
+				[
+					'title'       => 'T' . $i,
+					'header_size' => 'h2',
+				]
+			);
+		}
+
+		$this->setElementorData( 11, $elements );
+
+		$result = ElementorContent::extract( 11 );
+
+		$this->assertTrue( $result['truncated'] );
+		$this->assertSame( [ 'nodes' ], $result['truncated_fields'] );
+	}
+
+	/**
+	 * Test depth overflow reports truncation with the depth reason.
+	 */
+	public function test_extract_reports_truncation_when_depth_capped(): void {
+		$deep   = self::nest(
+			150,
+			self::el(
+				'deep',
+				'heading',
+				[
+					'title'       => 'Too deep',
+					'header_size' => 'h2',
+				]
+			)
+		);
+		$deep[] = self::el(
+			'shallow',
+			'heading',
+			[
+				'title'       => 'Shallow',
+				'header_size' => 'h2',
+			]
+		);
+
+		$this->setElementorData( 11, $deep );
+
+		$result = ElementorContent::extract( 11 );
+
+		$this->assertTrue( $result['truncated'] );
+		$this->assertSame( [ 'depth' ], $result['truncated_fields'] );
+	}
+
+	/**
+	 * Test the text budget reports truncation with the text reason.
+	 */
+	public function test_extract_reports_truncation_when_text_capped(): void {
+		$elements = [];
+
+		for ( $i = 0; 40 > $i; ++$i ) {
+			$elements[] = self::el(
+				't' . $i,
+				'heading',
+				[
+					'title'       => str_repeat( 'a', 6000 ),
+					'header_size' => 'h2',
+				]
+			);
+		}
+
+		$this->setElementorData( 11, $elements );
+
+		$result = ElementorContent::extract( 11 );
+
+		$this->assertTrue( $result['truncated'] );
+		$this->assertSame( [ 'text' ], $result['truncated_fields'] );
+	}
+
+	/**
+	 * Test the links budget reports truncation with the links reason.
+	 */
+	public function test_extract_reports_truncation_when_links_capped(): void {
+		$rows = [];
+
+		for ( $i = 0; 5001 > $i; ++$i ) {
+			$rows[] = [
+				'text' => 'L' . $i,
+				'link' => [ 'url' => 'https://example.com/' . $i ],
+			];
+		}
+
+		$this->setElementorData(
+			11,
+			[ self::el( 'il-big', 'icon-list', [ 'icon_list' => $rows ] ) ]
+		);
+
+		$result = ElementorContent::extract( 11 );
+
+		$this->assertTrue( $result['truncated'] );
+		$this->assertSame( [ 'links-images' ], $result['truncated_fields'] );
+		$this->assertCount( ElementorContent::MAX_LINKS_IMAGES, $result['links'] );
+	}
+
+	/**
+	 * Test ordinary extractions report no truncation.
+	 */
+	public function test_extract_reports_no_truncation_for_small_document(): void {
+		$this->setElementorData(
+			11,
+			[
+				self::el(
+					'h1',
+					'heading',
+					[
+						'title'       => 'Hello',
+						'header_size' => 'h2',
+					]
+				),
+			]
+		);
+
+		$result = ElementorContent::extract( 11 );
+
+		$this->assertFalse( $result['truncated'] );
+		$this->assertSame( [], $result['truncated_fields'] );
+
+		$empty = ElementorContent::extract( 12 );
+
+		$this->assertFalse( $empty['truncated'] );
+		$this->assertSame( [], $empty['truncated_fields'] );
 	}
 
 	/**
