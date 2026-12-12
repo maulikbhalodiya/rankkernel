@@ -14,6 +14,7 @@ use Brain\Monkey\Functions;
 use Mockery;
 use PHPUnit\Framework\TestCase;
 use RankKernel\Modules\Metadata\Context;
+use RankKernel\Modules\Schema\Pieces\ArticlePiece;
 use RankKernel\Modules\Schema\Pieces\ProductPiece;
 use RankKernel\Modules\Schema\SchemaTypes;
 use RankKernel\Modules\WooCommerce\WooGate;
@@ -395,6 +396,134 @@ final class WooSchemaTest extends TestCase {
 		$this->assertTrue( SchemaTypes::mapsToProduct( 'BlogPosting' ) );
 		$this->assertFalse( SchemaTypes::mapsToProduct( 'WebPage' ) );
 		$this->assertFalse( SchemaTypes::mapsToProduct( 'Recipe' ) );
+	}
+
+	/**
+	 * Test article family and explicit selection helpers.
+	 */
+	public function test_article_family_and_explicit_selection_helpers(): void {
+		$this->assertTrue( SchemaTypes::isArticleFamily( 'Article' ) );
+		$this->assertTrue( SchemaTypes::isArticleFamily( 'BlogPosting' ) );
+		$this->assertTrue( SchemaTypes::isArticleFamily( 'NewsArticle' ) );
+		$this->assertFalse( SchemaTypes::isArticleFamily( 'Product' ) );
+		$this->assertFalse( SchemaTypes::isArticleFamily( 'Recipe' ) );
+
+		$this->assertTrue( SchemaTypes::hasExplicitSelection( 'Article', '' ) );
+		$this->assertTrue( SchemaTypes::hasExplicitSelection( '', 'Article' ) );
+		$this->assertTrue( SchemaTypes::hasExplicitSelection( 'Recipe', '' ) );
+		$this->assertFalse( SchemaTypes::hasExplicitSelection( '', '' ) );
+		$this->assertFalse( SchemaTypes::hasExplicitSelection( '', 'CarouselRide' ) );
+		$this->assertFalse( SchemaTypes::hasExplicitSelection( 'Unknown', '' ) );
+	}
+
+	/**
+	 * Test explicit article payload yields our product node.
+	 *
+	 * An explicit manual Article on a product page wins, so our graph
+	 * carries no Product node. The valid entity still suppresses native
+	 * Product output, keeping single ownership on the page.
+	 */
+	public function test_explicit_article_payload_yields_product_node(): void {
+		$this->products[101] = $this->simpleFake( 101 );
+
+		Functions\when( 'is_product' )->justReturn( true );
+
+		$ctx   = $this->schemaContext( [ 'type' => 'Article' ] );
+		$piece = $this->piece();
+
+		$this->assertFalse( $piece->isNeeded( $ctx ) );
+		$this->assertFalse( $piece->shouldSuppressAutomaticArticle( $ctx ) );
+		$this->assertTrue( $piece->shouldSuppressNative( $ctx ) );
+	}
+
+	/**
+	 * Test explicit per post type default yields our product node.
+	 */
+	public function test_explicit_default_article_yields_product_node(): void {
+		$this->products[101] = $this->simpleFake( 101 );
+
+		Functions\when( 'is_product' )->justReturn( true );
+		Functions\when( 'post_type_exists' )->justReturn( true );
+
+		$settings = new SettingsStore();
+		$settings->set( [ 'schema_default_product' => 'Article' ] );
+
+		$piece = new ProductPiece( $settings, new WooSchemaSettings() );
+		$ctx   = $this->schemaContext( [] );
+
+		$this->assertFalse( $piece->isNeeded( $ctx ) );
+		$this->assertFalse( $piece->shouldSuppressAutomaticArticle( $ctx ) );
+	}
+
+	/**
+	 * Test automatic article verdict follows our valid entity.
+	 *
+	 * With no explicit selection on a product page our valid product
+	 * renders, so the automatic Article must be suppressed. An
+	 * explicit Product payload keeps our node and needs no Article
+	 * suppression verdict.
+	 */
+	public function test_automatic_article_verdict_follows_valid_entity(): void {
+		$this->products[101] = $this->simpleFake( 101 );
+
+		Functions\when( 'is_product' )->justReturn( true );
+
+		$ctx   = $this->schemaContext( [] );
+		$piece = $this->piece();
+
+		$this->assertTrue( $piece->isNeeded( $ctx ) );
+		$this->assertSame( 'Product', $piece->build( $ctx )['@type'] );
+		$this->assertTrue( $piece->shouldSuppressAutomaticArticle( $ctx ) );
+
+		$explicit = $this->schemaContext( [ 'type' => 'Product' ] );
+
+		$this->assertTrue( $piece->isNeeded( $explicit ) );
+		$this->assertFalse( $piece->shouldSuppressAutomaticArticle( $explicit ) );
+	}
+
+	/**
+	 * Test automatic article verdict stays false for an invalid ours.
+	 *
+	 * Without a valid product entity native output must survive, so
+	 * the verdict never suppresses the Article fallback.
+	 */
+	public function test_automatic_article_verdict_false_for_invalid_entity(): void {
+		$fake                = $this->simpleFake( 108 );
+		$fake->price         = '';
+		$fake->averageRating = '';
+		$fake->reviewCount   = 0;
+
+		$this->products[108] = $fake;
+
+		Functions\when( 'is_product' )->justReturn( true );
+
+		$ctx   = $this->schemaContext( [], 108 );
+		$piece = $this->piece();
+
+		$this->assertFalse( $piece->isNeeded( $ctx ) );
+		$this->assertSame( [], $piece->build( $ctx ) );
+		$this->assertFalse( $piece->shouldSuppressNative( $ctx ) );
+		$this->assertFalse( $piece->shouldSuppressAutomaticArticle( $ctx ) );
+	}
+
+	/**
+	 * Test the automatic Article yields to our valid product entity.
+	 *
+	 * The guard in ArticlePiece keeps explicit selections and
+	 * non-product contexts untouched.
+	 */
+	public function test_article_piece_yields_to_valid_product_entity(): void {
+		$this->products[101] = $this->simpleFake( 101 );
+
+		Functions\when( 'is_product' )->justReturn( true );
+
+		$ctx = $this->schemaContext( [] );
+
+		$this->assertFalse( ( new ArticlePiece() )->isNeeded( $ctx ) );
+
+		$explicit = $this->schemaContext( [ 'type' => 'Article' ] );
+
+		$this->assertTrue( ( new ArticlePiece() )->isNeeded( $explicit ) );
 	}
 
 	/**

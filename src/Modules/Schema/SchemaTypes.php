@@ -127,6 +127,42 @@ final class SchemaTypes {
 	public const ARTICLE_FAMILY = [ 'Article', 'BlogPosting', 'NewsArticle' ];
 
 	/**
+	 * Whether a type belongs to the article family.
+	 *
+	 * The product ownership rule reads this single definition, so an
+	 * explicit family selection and the automatic fallback never drift
+	 * apart between the pieces.
+	 *
+	 * @param string $type Schema type name.
+	 * @return bool True for Article, BlogPosting, and NewsArticle.
+	 */
+	public static function isArticleFamily( string $type ): bool {
+		return in_array( $type, self::ARTICLE_FAMILY, true );
+	}
+
+	/**
+	 * Whether a manual schema type selection exists.
+	 *
+	 * A supported payload type wins first, then a non empty supported
+	 * per post type default. Unknown or empty values fall back to the
+	 * automatic mapping, so the automatic article node it produces
+	 * stays suppressible on product pages when our product family renders.
+	 *
+	 * @param string $payloadType   Raw payload type value.
+	 * @param string $postTypeDefault Raw per post type default value.
+	 * @return bool True when the author explicitly selected a type.
+	 */
+	public static function hasExplicitSelection( string $payloadType, string $postTypeDefault ): bool {
+		if ( in_array( trim( $payloadType ), self::SUPPORTED, true ) ) {
+			return true;
+		}
+
+		$default = trim( $postTypeDefault );
+
+		return '' !== $default && in_array( $default, self::SUPPORTED, true );
+	}
+
+	/**
 	 * Human labels for the admin selects.
 	 *
 	 * @var array<string, string>

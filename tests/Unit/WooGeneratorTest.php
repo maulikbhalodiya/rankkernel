@@ -1,6 +1,9 @@
 <?php
 /**
- * WooGenerator tests: strictly opt-in generator tag (WO-032).
+ * WooGenerator tests: strictly opt-in generator cleanup (WO-032).
+ *
+ * Cleanup enabled removes the native WooCommerce generator output with no
+ * replacement duplicate; every other generator tag stays untouched.
  *
  * @package RankKernel
  * @license GPL-2.0-or-later
@@ -27,6 +30,13 @@ final class WooGeneratorTest extends TestCase {
 	private array $wooOption = [];
 
 	/**
+	 * Removed filters, collected by the remove_filter stub.
+	 *
+	 * @var array<int, array{hook: string, callback: mixed, priority: int}>
+	 */
+	private array $removed = [];
+
+	/**
 	 * Set up the test fixture.
 	 */
 	protected function setUp(): void {
@@ -34,6 +44,7 @@ final class WooGeneratorTest extends TestCase {
 		\Brain\Monkey\setUp();
 
 		$this->wooOption = [];
+		$this->removed   = [];
 
 		WooGate::resetCache();
 		WooGenerator::setSettings( null );
@@ -52,7 +63,17 @@ final class WooGeneratorTest extends TestCase {
 				return $fallback;
 			}
 		);
-		Functions\when( 'esc_attr' )->alias( static fn ( string $v ): string => htmlspecialchars( $v, ENT_QUOTES, 'UTF-8' ) );
+		Functions\when( 'remove_filter' )->alias(
+			function ( string $hook, mixed $callback, int $priority = 10 ): bool {
+				$this->removed[] = [
+					'hook'     => $hook,
+					'callback' => $callback,
+					'priority' => $priority,
+				];
+
+				return true;
+			}
+		);
 	}
 
 	/**
@@ -80,7 +101,7 @@ final class WooGeneratorTest extends TestCase {
 	}
 
 	/**
-	 * Off by default: no tag, no output.
+	 * Off by default: no removal, no output, tag stays empty.
 	 */
 	public function test_off_by_default(): void {
 		$this->assertSame( '', WooGenerator::tag() );
@@ -92,15 +113,16 @@ final class WooGeneratorTest extends TestCase {
 		);
 
 		$this->assertSame( '', $out );
+		$this->assertSame( [], $this->removed );
 	}
 
 	/**
-	 * Opt-in emits the WooCommerce tag.
+	 * Opt-in removes the native Woo output with no replacement duplicate.
 	 */
-	public function test_opt_in_emits_tag(): void {
+	public function test_opt_in_removes_native_without_duplicate(): void {
 		$this->wooOption = [ 'generator' => true ];
 
-		$this->assertSame( '<meta name="generator" content="WooCommerce" />', WooGenerator::tag() );
+		$this->assertSame( '', WooGenerator::tag() );
 
 		$out = $this->capture(
 			static function (): void {
@@ -108,13 +130,28 @@ final class WooGeneratorTest extends TestCase {
 			}
 		);
 
-		$this->assertStringContainsString( '<meta name="generator" content="WooCommerce" />', $out );
+		$this->assertSame( '', $out );
+		$this->assertSame(
+			[
+				[
+					'hook'     => 'get_the_generator_html',
+					'callback' => 'wc_generator_tag',
+					'priority' => 10,
+				],
+				[
+					'hook'     => 'get_the_generator_xhtml',
+					'callback' => 'wc_generator_tag',
+					'priority' => 10,
+				],
+			],
+			$this->removed
+		);
 	}
 
 	/**
-	 * A closed gate emits nothing even when opted in.
+	 * A closed gate removes nothing even when opted in.
 	 */
-	public function test_closed_gate_emits_nothing(): void {
+	public function test_closed_gate_removes_nothing(): void {
 		$this->wooOption = [ 'generator' => true ];
 
 		WooGate::resetCache();
@@ -126,5 +163,9 @@ final class WooGeneratorTest extends TestCase {
 		WooGate::resetCache();
 
 		$this->assertSame( '', WooGenerator::tag() );
+
+		WooGenerator::render();
+
+		$this->assertSame( [], $this->removed );
 	}
 }
