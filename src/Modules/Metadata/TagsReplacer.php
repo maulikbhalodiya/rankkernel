@@ -103,7 +103,7 @@ final class TagsReplacer {
 	 * @return string Resolved template.
 	 */
 	public function replace( Context $ctx, string $template, string $field ): string {
-		$key = $ctx->hash() . '|' . $field . '|' . md5( $template );
+		$key = $ctx->hash() . '|' . $field . '|' . hash( 'sha256', $template );
 
 		if ( array_key_exists( $key, $this->memo ) ) {
 			return $this->memo[ $key ];
