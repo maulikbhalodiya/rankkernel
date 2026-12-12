@@ -2,14 +2,14 @@
 # This file is distributed under the GPLv2 or later.
 msgid ""
 msgstr ""
-"Project-Id-Version: RankKernel SEO & Schema Engine 0.2.0\n"
+"Project-Id-Version: RankKernel SEO & Schema Engine 0.3.0\n"
 "Report-Msgid-Bugs-To: https://wordpress.org/support/plugin/rankkernel\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
 "MIME-Version: 1.0\n"
 "Content-Type: text/plain; charset=UTF-8\n"
 "Content-Transfer-Encoding: 8bit\n"
-"POT-Creation-Date: 2026-12-07T08:54:18+00:00\n"
+"POT-Creation-Date: 2026-12-12T05:31:57+00:00\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "X-Generator: WP-CLI 2.11.0\n"
 "X-Domain: rankkernel\n"
@@ -55,7 +55,7 @@ msgstr ""
 msgid "RankKernel detected another SEO plugin active (%s). Running multiple SEO plugins may cause duplicated meta tags. Please deactivate the one you do not need."
 msgstr ""
 
-#: src/Admin/AdminMenu.php:304
+#: src/Admin/AdminMenu.php:323
 #: src/Admin/ImporterPage.php:222
 #: src/Admin/Views/dashboard.php:273
 #: src/Admin/Views/instant-indexing.php:77
@@ -64,34 +64,34 @@ msgstr ""
 msgid "Settings"
 msgstr ""
 
-#: src/Admin/AdminMenu.php:337
-#: src/Admin/AdminMenu.php:338
+#: src/Admin/AdminMenu.php:356
+#: src/Admin/AdminMenu.php:357
 msgid "Dashboard"
 msgstr ""
 
-#: src/Admin/AdminMenu.php:355
+#: src/Admin/AdminMenu.php:374
 #: src/Admin/Views/sitemap-settings.php:76
 #: src/Admin/Views/sitemap-settings.php:111
 msgid "Sitemap Settings"
 msgstr ""
 
-#: src/Admin/AdminMenu.php:356
+#: src/Admin/AdminMenu.php:375
 msgid "Sitemap"
 msgstr ""
 
-#: src/Admin/AdminMenu.php:448
-#: src/Admin/AdminMenu.php:449
+#: src/Admin/AdminMenu.php:467
+#: src/Admin/AdminMenu.php:468
 #: src/Admin/Views/sitemap-settings.php:152
 msgid "General Settings"
 msgstr ""
 
-#: src/Admin/AdminMenu.php:500
+#: src/Admin/AdminMenu.php:519
 #: src/Admin/Views/schema-settings.php:68
 #: src/Admin/Views/schema-settings.php:124
 msgid "Schema Settings"
 msgstr ""
 
-#: src/Admin/AdminMenu.php:501
+#: src/Admin/AdminMenu.php:520
 #: src/Admin/Views/metadata-box.php:119
 #: src/Admin/Views/metadata-box.php:323
 #: src/Admin/Views/schema-settings.php:125
@@ -100,8 +100,8 @@ msgstr ""
 msgid "Schema"
 msgstr ""
 
-#: src/Admin/AdminMenu.php:560
-#: src/Admin/AdminMenu.php:561
+#: src/Admin/AdminMenu.php:579
+#: src/Admin/AdminMenu.php:580
 #: src/Admin/ImporterPage.php:223
 #: src/Admin/Views/redirects.php:121
 #: src/Admin/Views/redirects.php:206
@@ -110,38 +110,246 @@ msgstr ""
 msgid "Redirects"
 msgstr ""
 
-#: src/Admin/AdminMenu.php:583
-#: src/Admin/AdminMenu.php:584
+#: src/Admin/AdminMenu.php:602
+#: src/Admin/AdminMenu.php:603
 #: src/Admin/Views/support.php:101
 #: src/Admin/Views/support.php:106
 msgid "Support"
 msgstr ""
 
-#: src/Admin/AdminMenu.php:675
-#: src/Admin/AdminMenu.php:676
+#: src/Admin/AdminMenu.php:694
+#: src/Admin/AdminMenu.php:695
 #: src/Admin/Views/not-found.php:134
 #: src/Admin/Views/not-found.php:221
 #: src/Modules/Monitor/MonitorModule.php:76
 msgid "404 Monitor"
 msgstr ""
 
-#: src/Admin/AdminMenu.php:735
-#: src/Admin/AdminMenu.php:736
+#: src/Admin/AdminMenu.php:754
+#: src/Admin/AdminMenu.php:755
 #: src/Admin/Views/instant-indexing.php:58
 #: src/Admin/Views/instant-indexing.php:66
 msgid "Instant Indexing"
 msgstr ""
 
-#: src/Admin/AdminMenu.php:795
-#: src/Admin/AdminMenu.php:796
+#: src/Admin/AdminMenu.php:814
+#: src/Admin/AdminMenu.php:815
 #: src/Admin/ImporterPage.php:90
 #: src/Admin/ImporterPage.php:94
 msgid "Importer"
 msgstr ""
 
-#: src/Admin/DashboardPage.php:228
+#: src/Admin/AdminMenu.php:862
+#: src/Admin/AdminMenu.php:863
+#: src/Admin/Views/image-seo.php:68
+#: src/Admin/Views/image-seo.php:73
+#: src/Modules/ImageSeo/ImageSeoModule.php:81
+msgid "Image SEO"
+msgstr ""
+
+#: src/Admin/DashboardPage.php:231
 #: src/Rest/ModulesController.php:77
 msgid "Sorry, you are not allowed to manage RankKernel modules."
+msgstr ""
+
+#: src/Admin/ImageSeoPage.php:202
+msgid "Image SEO settings saved."
+msgstr ""
+
+#: src/Admin/ImageSeoPage.php:205
+msgid "Preview ready. Review each suggestion, edit where needed, then Apply."
+msgstr ""
+
+#: src/Admin/ImageSeoPage.php:219
+msgid "No changes were applied. Nothing was written."
+msgstr ""
+
+#. translators: 1: already correct count, 2: failed count, 3: skipped count.
+#: src/Admin/ImageSeoPage.php:222
+msgid "No changes were written: %1$d already correct, %2$d failed, %3$d skipped."
+msgstr ""
+
+#: src/Admin/ImageSeoPage.php:235
+msgid "The settings could not be saved. Check the highlighted fields and try again."
+msgstr ""
+
+#: src/Admin/ImageSeoPage.php:236
+msgid "Choose at least one image to preview."
+msgstr ""
+
+#: src/Admin/ImageSeoPage.php:237
+#: src/Modules/ImageSeo/ImageBulkApplier.php:186
+msgid "The preview could not be stored. Please try again."
+msgstr ""
+
+#. translators: %d: maximum attachments per bulk operation.
+#: src/Admin/ImageSeoPage.php:240
+#: src/Modules/ImageSeo/ImageBulkApplier.php:95
+msgid "Select at most %d images per bulk operation."
+msgstr ""
+
+#: src/Admin/ImageSeoPage.php:243
+msgid "No image could be updated because the media library rejected the write. Check the file permissions and try again."
+msgstr ""
+
+#. translators: 1: image width in pixels, 2: image height in pixels.
+#: src/Admin/ImageSeoPage.php:284
+msgid "%1$d × %2$d"
+msgstr ""
+
+#. translators: %d: current page
+#. translators: %d: current page number
+#: src/Admin/ImageSeoPage.php:330
+#: src/Modules/Metadata/TagsReplacer.php:433
+msgid "Page %d"
+msgstr ""
+
+#: src/Admin/ImageSeoPage.php:418
+msgid "Nothing to save."
+msgstr ""
+
+#. translators: %d: number of images.
+#: src/Admin/ImageSeoPage.php:662
+msgid "%d image changed in the media library after the preview."
+msgid_plural "%d images changed in the media library after the preview."
+msgstr[0] ""
+msgstr[1] ""
+
+#. translators: %d: number of images.
+#: src/Admin/ImageSeoPage.php:668
+msgid "%d image no longer exists."
+msgid_plural "%d images no longer exist."
+msgstr[0] ""
+msgstr[1] ""
+
+#. translators: %d: number of images.
+#: src/Admin/ImageSeoPage.php:674
+msgid "%d image is no longer an image attachment."
+msgid_plural "%d images are no longer image attachments."
+msgstr[0] ""
+msgstr[1] ""
+
+#. translators: %d: number of images.
+#: src/Admin/ImageSeoPage.php:680
+msgid "%d image is not editable by your account."
+msgid_plural "%d images are not editable by your account."
+msgstr[0] ""
+msgstr[1] ""
+
+#. translators: %d: number of images.
+#: src/Admin/ImageSeoPage.php:686
+msgid "%d image was left without a proposed value."
+msgid_plural "%d images were left without a proposed value."
+msgstr[0] ""
+msgstr[1] ""
+
+#. translators: %d: number of images.
+#: src/Admin/ImageSeoPage.php:692
+msgid "%d image was not part of the reviewed selection."
+msgid_plural "%d images were not part of the reviewed selection."
+msgstr[0] ""
+msgstr[1] ""
+
+#. translators: %d: number of images.
+#: src/Admin/ImageSeoPage.php:698
+msgid "%d image had an expired or missing preview."
+msgid_plural "%d images had an expired or missing preview."
+msgstr[0] ""
+msgstr[1] ""
+
+#. translators: %d: number of images.
+#: src/Admin/ImageSeoPage.php:704
+msgid "%d image had a preview that could not be read."
+msgid_plural "%d images had a preview that could not be read."
+msgstr[0] ""
+msgstr[1] ""
+
+#. translators: %d: number of images.
+#: src/Admin/ImageSeoPage.php:710
+msgid "%d image was skipped."
+msgid_plural "%d images were skipped."
+msgstr[0] ""
+msgstr[1] ""
+
+#: src/Admin/ImageSeoPage.php:796
+msgid "File name"
+msgstr ""
+
+#: src/Admin/ImageSeoPage.php:798
+msgid "Attachment title"
+msgstr ""
+
+#: src/Admin/ImageSeoPage.php:800
+#: src/Admin/MetadataBox.php:1464
+msgid "Template"
+msgstr ""
+
+#: src/Admin/ImageSeoPage.php:802
+msgid "Attachment title fallback"
+msgstr ""
+
+#: src/Admin/ImageSeoPage.php:804
+msgid "File name fallback"
+msgstr ""
+
+#: src/Admin/ImageSeoPage.php:806
+msgid "Kept existing text"
+msgstr ""
+
+#: src/Admin/ImageSeoPage.php:808
+msgid "Kept empty by default"
+msgstr ""
+
+#: src/Admin/ImageSeoPage.php:810
+msgid "Not editable by your account"
+msgstr ""
+
+#: src/Admin/ImageSeoPage.php:812
+msgid "No longer exists"
+msgstr ""
+
+#: src/Admin/ImageSeoPage.php:814
+msgid "Not an image attachment"
+msgstr ""
+
+#: src/Admin/ImageSeoPage.php:816
+msgid "Needs manual review"
+msgstr ""
+
+#: src/Admin/ImageSeoPage.php:818
+msgid "Suggestion"
+msgstr ""
+
+#: src/Admin/ImageSeoPage.php:881
+msgid "Missing alt"
+msgstr ""
+
+#: src/Admin/ImageSeoPage.php:883
+msgid "Empty alt"
+msgstr ""
+
+#: src/Admin/ImageSeoPage.php:885
+msgid "Has alt"
+msgstr ""
+
+#: src/Admin/ImageSeoPage.php:887
+#: src/Admin/InstantIndexingLogView.php:257
+#: src/Admin/RedirectsPage.php:896
+msgid "All"
+msgstr ""
+
+#. translators: 1: applied count, 2: unchanged count, 3: skipped count, 4: failed count.
+#: src/Admin/ImageSeoPage.php:899
+msgid "Bulk update partly applied: %1$d updated, %2$d already correct, %3$d skipped, %4$d failed."
+msgstr ""
+
+#. translators: 1: applied count, 2: unchanged count, 3: skipped count, 4: failed count.
+#: src/Admin/ImageSeoPage.php:947
+msgid "Bulk update finished: %1$d updated, %2$d unchanged, %3$d skipped, %4$d failed."
+msgstr ""
+
+#: src/Admin/ImageSeoPage.php:991
+msgid "Sorry, you are not allowed to manage image SEO."
 msgstr ""
 
 #: src/Admin/ImporterPage.php:97
@@ -365,11 +573,6 @@ msgstr ""
 msgid "Could not record the outcome. The log could not be written, so the rejected URLs are not listed below. Please check the database and try again."
 msgstr ""
 
-#: src/Admin/InstantIndexingLogView.php:257
-#: src/Admin/RedirectsPage.php:896
-msgid "All"
-msgstr ""
-
 #: src/Admin/InstantIndexingLogView.php:258
 #: src/Admin/InstantIndexingOutcomes.php:131
 #: src/Admin/Views/instant-indexing.php:106
@@ -509,31 +712,27 @@ msgstr ""
 msgid "Sorry, you are not allowed to edit this post."
 msgstr ""
 
-#: src/Admin/MetadataBox.php:1384
+#: src/Admin/MetadataBox.php:1461
 #: assets/js/metadata-editor.js:376
 msgid "Custom override active"
 msgstr ""
 
-#: src/Admin/MetadataBox.php:1385
+#: src/Admin/MetadataBox.php:1462
 #: assets/js/metadata-editor.js:375
 msgid "Inherited from the template"
 msgstr ""
 
-#: src/Admin/MetadataBox.php:1386
+#: src/Admin/MetadataBox.php:1463
 #: src/Admin/Views/metadata-box.php:169
 #: src/Admin/Views/metadata-box.php:198
 msgid "Reset to template"
 msgstr ""
 
-#: src/Admin/MetadataBox.php:1387
-msgid "Template"
-msgstr ""
-
-#: src/Admin/MetadataBox.php:1388
+#: src/Admin/MetadataBox.php:1465
 msgid "Effective value"
 msgstr ""
 
-#: src/Admin/MetadataBox.php:1389
+#: src/Admin/MetadataBox.php:1466
 #: src/Admin/Views/metadata-box.php:172
 #: src/Admin/Views/metadata-box.php:201
 #: assets/js/metadata-editor.js:326
@@ -544,7 +743,7 @@ msgstr ""
 msgid "Insert token"
 msgstr ""
 
-#: src/Admin/MetadataBox.php:1390
+#: src/Admin/MetadataBox.php:1467
 #: src/Admin/Views/metadata-box.php:396
 #: src/Admin/Views/metadata-box.php:433
 #: src/Admin/Views/schema-settings.php:310
@@ -554,25 +753,25 @@ msgstr ""
 msgid "Select image"
 msgstr ""
 
-#: src/Admin/MetadataBox.php:1391
+#: src/Admin/MetadataBox.php:1468
 #: assets/js/metadata-sidebar.js:1415
 #: src/Modules/Schema/blocks/howto/howto-editor.js:351
 msgid "Remove image"
 msgstr ""
 
-#: src/Admin/MetadataBox.php:1392
+#: src/Admin/MetadataBox.php:1469
 #: src/Admin/Views/metadata-box.php:129
 #: assets/js/metadata-sidebar.js:1123
 msgid "Desktop"
 msgstr ""
 
-#: src/Admin/MetadataBox.php:1393
+#: src/Admin/MetadataBox.php:1470
 #: src/Admin/Views/metadata-box.php:130
 #: assets/js/metadata-sidebar.js:1132
 msgid "Mobile"
 msgstr ""
 
-#: src/Admin/MetadataBox.php:1394
+#: src/Admin/MetadataBox.php:1471
 msgid "This clears the override and restores the template value."
 msgstr ""
 
@@ -637,8 +836,8 @@ msgstr ""
 #. translators: 1: current page number, 2: total page count
 #: src/Admin/NotFoundPage.php:424
 #: src/Admin/RedirectsPage.php:364
-#: src/Modules/Metadata/TagsReplacer.php:367
-#: src/Modules/Metadata/TagsReplacer.php:379
+#: src/Modules/Metadata/TagsReplacer.php:413
+#: src/Modules/Metadata/TagsReplacer.php:425
 msgid "Page %1$d of %2$d"
 msgstr ""
 
@@ -1203,6 +1402,7 @@ msgstr ""
 #: src/Admin/Views/sections/breadcrumbs.php:64
 #: src/Modules/Breadcrumbs/BreadcrumbsModule.php:77
 #: src/Modules/Breadcrumbs/Renderer.php:74
+#: src/Modules/Elementor/RankKernelElementorBreadcrumbsWidget.php:79
 msgid "Breadcrumbs"
 msgstr ""
 
@@ -1648,6 +1848,277 @@ msgstr ""
 msgid "Live Status"
 msgstr ""
 
+#: src/Admin/Views/image-seo.php:75
+msgid "Automation on"
+msgstr ""
+
+#: src/Admin/Views/image-seo.php:77
+msgid "Automation off"
+msgstr ""
+
+#: src/Admin/Views/image-seo.php:80
+msgid "Readable alt text for every library image, plus optional frontend automation that never touches stored content."
+msgstr ""
+
+#: src/Admin/Views/image-seo.php:85
+msgid "Media Library"
+msgstr ""
+
+#: src/Admin/Views/image-seo.php:94
+#: src/Admin/Views/image-seo.php:111
+#: src/Admin/Views/image-seo.php:119
+#: src/Admin/Views/instant-indexing.php:87
+#: src/Admin/Views/instant-indexing.php:94
+msgid "Dismiss notice"
+msgstr ""
+
+#: src/Admin/Views/image-seo.php:126
+msgid "The Image SEO module is switched off. The library and its suggestions still work, but automation stays inactive until the module is enabled on the dashboard."
+msgstr ""
+
+#: src/Admin/Views/image-seo.php:133
+msgid "Automation"
+msgstr ""
+
+#: src/Admin/Views/image-seo.php:135
+msgid "Generating"
+msgstr ""
+
+#: src/Admin/Views/image-seo.php:135
+msgid "Idle"
+msgstr ""
+
+#: src/Admin/Views/image-seo.php:147
+msgid "Both switches default off. Enabling the module alone never changes frontend output, and each switch needs a non-empty template before it activates. Only missing attributes are filled, never an explicit empty one."
+msgstr ""
+
+#: src/Admin/Views/image-seo.php:162
+msgid "Missing alt text"
+msgstr ""
+
+#: src/Admin/Views/image-seo.php:163
+msgid "Fill the alt attribute on the frontend"
+msgstr ""
+
+#: src/Admin/Views/image-seo.php:164
+msgid "Images with no alt attribute are filled. Explicit empty alt stays empty, decorative and hidden contexts are skipped, and nothing is written to the database."
+msgstr ""
+
+#: src/Admin/Views/image-seo.php:166
+msgid "Alt template"
+msgstr ""
+
+#: src/Admin/Views/image-seo.php:178
+msgid "Missing title text"
+msgstr ""
+
+#: src/Admin/Views/image-seo.php:179
+msgid "Fill the title attribute on the frontend"
+msgstr ""
+
+#: src/Admin/Views/image-seo.php:180
+msgid "Optional and off by default. Same missing-only rule as alt text, and suppressed inside links and buttons where a tooltip would only add noise."
+msgstr ""
+
+#: src/Admin/Views/image-seo.php:182
+#: src/Admin/Views/sections/general.php:71
+msgid "Title template"
+msgstr ""
+
+#: src/Admin/Views/image-seo.php:193
+msgid "Supported tokens"
+msgstr ""
+
+#: src/Admin/Views/image-seo.php:202
+msgid "Save automation settings"
+msgstr ""
+
+#: src/Admin/Views/image-seo.php:211
+msgid "Review suggestions"
+msgstr ""
+
+#. translators: %d: number of reviewed images.
+#. translators: %d: number of image attachments.
+#: src/Admin/Views/image-seo.php:217
+#: src/Admin/Views/image-seo.php:301
+msgid "%d image"
+msgid_plural "%d images"
+msgstr[0] ""
+msgstr[1] ""
+
+#: src/Admin/Views/image-seo.php:224
+msgid "Nothing is written until you apply."
+msgstr ""
+
+#. translators: 1: attachment id, 2: suggestion source.
+#: src/Admin/Views/image-seo.php:244
+msgid "Attachment #%1$d, %2$s"
+msgstr ""
+
+#: src/Admin/Views/image-seo.php:254
+msgid "Current"
+msgstr ""
+
+#: src/Admin/Views/image-seo.php:258
+#: src/Admin/Views/image-seo.php:401
+msgid "Deliberately empty"
+msgstr ""
+
+#: src/Admin/Views/image-seo.php:260
+msgid "No alt text"
+msgstr ""
+
+#: src/Admin/Views/image-seo.php:266
+msgid "Suggested alt"
+msgstr ""
+
+#: src/Admin/Views/image-seo.php:276
+msgid "Not editable"
+msgstr ""
+
+#: src/Admin/Views/image-seo.php:277
+msgid "Your account cannot edit this image, so it will be skipped."
+msgstr ""
+
+#: src/Admin/Views/image-seo.php:285
+msgid "Apply suggestions"
+msgstr ""
+
+#: src/Admin/Views/image-seo.php:286
+msgid "Discard preview"
+msgstr ""
+
+#: src/Admin/Views/image-seo.php:295
+msgid "Image library"
+msgstr ""
+
+#: src/Admin/Views/image-seo.php:309
+msgid "Search the image library"
+msgstr ""
+
+#: src/Admin/Views/image-seo.php:315
+msgid "Search images by title"
+msgstr ""
+
+#: src/Admin/Views/image-seo.php:317
+msgid "Search images"
+msgstr ""
+
+#: src/Admin/Views/image-seo.php:319
+#: src/Admin/Views/not-found.php:555
+#: assets/js/importer-admin.js:175
+msgid "Search"
+msgstr ""
+
+#: src/Admin/Views/image-seo.php:324
+msgid "Filter images by alt text status"
+msgstr ""
+
+#: src/Admin/Views/image-seo.php:348
+msgid "No images match this filter."
+msgstr ""
+
+#: src/Admin/Views/image-seo.php:348
+msgid "No images in the library yet."
+msgstr ""
+
+#: src/Admin/Views/image-seo.php:351
+#: src/Admin/Views/instant-indexing.php:416
+#: src/Admin/Views/instant-indexing.php:503
+#: src/Admin/Views/redirects-list.php:135
+#: src/Admin/Views/redirects-list.php:150
+#: assets/js/instant-indexing-admin.js:1256
+#: assets/js/instant-indexing-admin.js:1474
+msgid "Clear filters"
+msgstr ""
+
+#: src/Admin/Views/image-seo.php:360
+msgid "Select every image on this page"
+msgstr ""
+
+#: src/Admin/Views/image-seo.php:363
+#: assets/js/metadata-sidebar.js:327
+msgid "Image"
+msgstr ""
+
+#: src/Admin/Views/image-seo.php:364
+msgid "Alt text"
+msgstr ""
+
+#. translators: %s: image file name.
+#: src/Admin/Views/image-seo.php:374
+msgid "Select %s"
+msgstr ""
+
+#: src/Admin/Views/image-seo.php:391
+msgid "Edit in Media Library"
+msgstr ""
+
+#: src/Admin/Views/image-seo.php:391
+msgid " (opens the attachment editor)"
+msgstr ""
+
+#: src/Admin/Views/image-seo.php:398
+msgid "Present"
+msgstr ""
+
+#: src/Admin/Views/image-seo.php:402
+msgid "Treated as decorative. Bulk preview shows it for review before any change."
+msgstr ""
+
+#: src/Admin/Views/image-seo.php:404
+msgid "Missing"
+msgstr ""
+
+#: src/Admin/Views/image-seo.php:405
+msgid "No alt attribute stored for this image."
+msgstr ""
+
+#: src/Admin/Views/image-seo.php:415
+msgid "No images selected."
+msgstr ""
+
+#: src/Admin/Views/image-seo.php:416
+msgid "Preview suggestions"
+msgstr ""
+
+#: src/Admin/Views/image-seo.php:422
+msgid "Image library pages"
+msgstr ""
+
+#: src/Admin/Views/image-seo.php:424
+#: src/Admin/Views/instant-indexing.php:482
+#: src/Admin/Views/instant-indexing.php:484
+#: src/Admin/Views/not-found.php:622
+#: src/Admin/Views/not-found.php:624
+#: src/Admin/Views/not-found.php:798
+#: src/Admin/Views/not-found.php:800
+#: src/Admin/Views/redirects-list.php:187
+#: src/Admin/Views/redirects-list.php:189
+#: src/Admin/Views/redirects-list.php:336
+#: src/Admin/Views/redirects-list.php:338
+#: assets/js/instant-indexing-admin.js:1276
+#: assets/js/instant-indexing-admin.js:1280
+msgid "Previous"
+msgstr ""
+
+#: src/Admin/Views/image-seo.php:428
+#: src/Admin/Views/instant-indexing.php:496
+#: src/Admin/Views/instant-indexing.php:498
+#: src/Admin/Views/not-found.php:627
+#: src/Admin/Views/not-found.php:629
+#: src/Admin/Views/not-found.php:803
+#: src/Admin/Views/not-found.php:805
+#: src/Admin/Views/redirects-list.php:192
+#: src/Admin/Views/redirects-list.php:194
+#: src/Admin/Views/redirects-list.php:350
+#: src/Admin/Views/redirects-list.php:352
+#: assets/js/importer-admin.js:303
+#: assets/js/instant-indexing-admin.js:1305
+#: assets/js/instant-indexing-admin.js:1309
+msgid "Next"
+msgstr ""
+
 #: src/Admin/Views/instant-indexing.php:68
 msgid "Automatic submission on"
 msgstr ""
@@ -1668,11 +2139,6 @@ msgstr ""
 #: src/Admin/Views/instant-indexing.php:78
 #: src/Admin/Views/instant-indexing.php:242
 msgid "How Instant Indexing works"
-msgstr ""
-
-#: src/Admin/Views/instant-indexing.php:87
-#: src/Admin/Views/instant-indexing.php:94
-msgid "Dismiss notice"
 msgstr ""
 
 #: src/Admin/Views/instant-indexing.php:99
@@ -1982,15 +2448,6 @@ msgstr ""
 msgid "Try a different search term or clear the filters."
 msgstr ""
 
-#: src/Admin/Views/instant-indexing.php:416
-#: src/Admin/Views/instant-indexing.php:503
-#: src/Admin/Views/redirects-list.php:135
-#: src/Admin/Views/redirects-list.php:150
-#: assets/js/instant-indexing-admin.js:1256
-#: assets/js/instant-indexing-admin.js:1474
-msgid "Clear filters"
-msgstr ""
-
 #. translators: %s: submitted URL being retried
 #: src/Admin/Views/instant-indexing.php:466
 msgid "Retry submission for %s"
@@ -2009,37 +2466,6 @@ msgstr ""
 #: src/Admin/Views/instant-indexing.php:480
 #: assets/js/instant-indexing-admin.js:1273
 msgid "Submission log pages"
-msgstr ""
-
-#: src/Admin/Views/instant-indexing.php:482
-#: src/Admin/Views/instant-indexing.php:484
-#: src/Admin/Views/not-found.php:622
-#: src/Admin/Views/not-found.php:624
-#: src/Admin/Views/not-found.php:798
-#: src/Admin/Views/not-found.php:800
-#: src/Admin/Views/redirects-list.php:187
-#: src/Admin/Views/redirects-list.php:189
-#: src/Admin/Views/redirects-list.php:336
-#: src/Admin/Views/redirects-list.php:338
-#: assets/js/instant-indexing-admin.js:1276
-#: assets/js/instant-indexing-admin.js:1280
-msgid "Previous"
-msgstr ""
-
-#: src/Admin/Views/instant-indexing.php:496
-#: src/Admin/Views/instant-indexing.php:498
-#: src/Admin/Views/not-found.php:627
-#: src/Admin/Views/not-found.php:629
-#: src/Admin/Views/not-found.php:803
-#: src/Admin/Views/not-found.php:805
-#: src/Admin/Views/redirects-list.php:192
-#: src/Admin/Views/redirects-list.php:194
-#: src/Admin/Views/redirects-list.php:350
-#: src/Admin/Views/redirects-list.php:352
-#: assets/js/importer-admin.js:303
-#: assets/js/instant-indexing-admin.js:1305
-#: assets/js/instant-indexing-admin.js:1309
-msgid "Next"
 msgstr ""
 
 #: src/Admin/Views/metadata-box.php:89
@@ -2795,11 +3221,6 @@ msgstr ""
 #: src/Admin/Views/not-found.php:544
 #: src/Admin/Views/not-found.php:551
 msgid "Search addresses"
-msgstr ""
-
-#: src/Admin/Views/not-found.php:555
-#: assets/js/importer-admin.js:175
-msgid "Search"
 msgstr ""
 
 #: src/Admin/Views/not-found.php:562
@@ -3783,10 +4204,6 @@ msgstr ""
 msgid "Title and description templates"
 msgstr ""
 
-#: src/Admin/Views/sections/general.php:71
-msgid "Title template"
-msgstr ""
-
 #: src/Admin/Views/sections/general.php:73
 #: src/Admin/Views/sections/general.php:96
 msgid "Available tokens: %%title%%, %%sitename%%, %%sep%%, %%excerpt%%, %%date%%, %%author%%, %%category%%, %%page%%, %%currentdate%%"
@@ -4456,7 +4873,7 @@ msgid "Needs recheck"
 msgstr ""
 
 #: src/Modules/Analysis/AnalysisColumn.php:146
-#: src/Modules/Analysis/AnalysisScore.php:346
+#: src/Modules/Analysis/AnalysisScore.php:368
 #: assets/js/analysis-editor.js:83
 #: assets/js/metadata-sidebar.js:285
 msgid "Not analysed"
@@ -4467,23 +4884,23 @@ msgid "Content Analysis"
 msgstr ""
 
 #. translators: 1: stored rules version, 2: current rules version.
-#: src/Modules/Analysis/AnalysisScore.php:271
+#: src/Modules/Analysis/AnalysisScore.php:293
 msgid "Scored with rules version %1$d. The current version is %2$d."
 msgstr ""
 
-#: src/Modules/Analysis/AnalysisScore.php:337
+#: src/Modules/Analysis/AnalysisScore.php:359
 #: assets/js/analysis-editor.js:75
 #: assets/js/metadata-sidebar.js:277
 msgid "Good"
 msgstr ""
 
-#: src/Modules/Analysis/AnalysisScore.php:340
+#: src/Modules/Analysis/AnalysisScore.php:362
 #: assets/js/analysis-editor.js:78
 #: assets/js/metadata-sidebar.js:280
 msgid "Needs improvement"
 msgstr ""
 
-#: src/Modules/Analysis/AnalysisScore.php:343
+#: src/Modules/Analysis/AnalysisScore.php:365
 #: assets/js/analysis-editor.js:81
 #: assets/js/metadata-sidebar.js:283
 msgid "Poor"
@@ -4920,30 +5337,90 @@ msgid "Your keyword \"%s\" is missing here."
 msgstr ""
 
 #. translators: %s: search query.
-#: src/Modules/Breadcrumbs/TrailBuilder.php:203
+#: src/Modules/Breadcrumbs/TrailBuilder.php:205
 msgid "Search results for \"%s\""
 msgstr ""
 
-#: src/Modules/Breadcrumbs/TrailBuilder.php:205
+#: src/Modules/Breadcrumbs/TrailBuilder.php:207
 msgid "Search results"
 msgstr ""
 
-#: src/Modules/Breadcrumbs/TrailBuilder.php:232
+#: src/Modules/Breadcrumbs/TrailBuilder.php:234
 msgid "Page not found"
 msgstr ""
 
-#: src/Modules/Breadcrumbs/TrailBuilder.php:1138
+#: src/Modules/Breadcrumbs/TrailBuilder.php:1164
 msgid "(no title)"
 msgstr ""
 
 #. translators: %s: page number.
-#: src/Modules/Breadcrumbs/TrailBuilder.php:1214
+#: src/Modules/Breadcrumbs/TrailBuilder.php:1240
 msgid "Page %s"
 msgstr ""
 
 #. translators: %s: comments page number.
-#: src/Modules/Breadcrumbs/TrailBuilder.php:1227
+#: src/Modules/Breadcrumbs/TrailBuilder.php:1253
 msgid "Comments Page %s"
+msgstr ""
+
+#: src/Modules/Elementor/ElementorFaq.php:86
+msgid "Add FAQ Schema (RankKernel)"
+msgstr ""
+
+#: src/Modules/Elementor/ElementorFaq.php:87
+msgid "Emit these questions as FAQPage structured data. Turn off Elementor's own FAQ Schema on this widget to avoid duplicate markup."
+msgstr ""
+
+#: src/Modules/Elementor/ElementorModule.php:104
+msgid "Elementor SEO"
+msgstr ""
+
+#: src/Modules/Elementor/RankKernelElementorBreadcrumbsWidget.php:42
+msgid "RankKernel Breadcrumbs"
+msgstr ""
+
+#: src/Modules/Elementor/RankKernelElementorBreadcrumbsWidget.php:86
+msgid "Alignment"
+msgstr ""
+
+#: src/Modules/Elementor/RankKernelElementorBreadcrumbsWidget.php:91
+msgid "Left"
+msgstr ""
+
+#: src/Modules/Elementor/RankKernelElementorBreadcrumbsWidget.php:95
+msgid "Center"
+msgstr ""
+
+#: src/Modules/Elementor/RankKernelElementorBreadcrumbsWidget.php:99
+msgid "Right"
+msgstr ""
+
+#: src/Modules/Elementor/RankKernelElementorBreadcrumbsWidget.php:112
+msgid "HTML Tag"
+msgstr ""
+
+#: src/Modules/ImageSeo/ImageSeoSettings.php:159
+msgid "Image SEO settings must be an object."
+msgstr ""
+
+#. translators: %s: setting name.
+#: src/Modules/ImageSeo/ImageSeoSettings.php:233
+msgid "Image SEO setting %s must be a boolean value."
+msgstr ""
+
+#. translators: %s: setting name.
+#: src/Modules/ImageSeo/ImageSeoSettings.php:245
+msgid "Image SEO setting %s must be a string."
+msgstr ""
+
+#. translators: %s: setting name.
+#: src/Modules/ImageSeo/ImageSeoSettings.php:253
+msgid "Image SEO setting %s is too long."
+msgstr ""
+
+#. translators: 1: setting name, 2: unknown token.
+#: src/Modules/ImageSeo/ImageSeoSettings.php:261
+msgid "Image SEO setting %1$s uses an unknown token %2$s."
 msgstr ""
 
 #: src/Modules/Importer/ImportRunner.php:216
@@ -4962,11 +5439,6 @@ msgstr ""
 
 #: src/Modules/Metadata/MetadataModule.php:70
 msgid "Metadata Engine"
-msgstr ""
-
-#. translators: %d: current page number
-#: src/Modules/Metadata/TagsReplacer.php:387
-msgid "Page %d"
 msgstr ""
 
 #: src/Modules/Redirects/CsvHandler.php:163
@@ -5156,6 +5628,44 @@ msgstr ""
 
 #: src/Modules/Sitemaps/XslStylesheet.php:59
 msgid "Stylesheet not found."
+msgstr ""
+
+#: src/Modules/WooCommerce/WooCommerceModule.php:92
+msgid "WooCommerce SEO"
+msgstr ""
+
+#: src/Modules/WooCommerce/WooSchemaSettings.php:177
+msgid "WooCommerce schema settings must be an object."
+msgstr ""
+
+#. translators: %s: setting name.
+#: src/Modules/WooCommerce/WooSchemaSettings.php:251
+msgid "WooCommerce schema setting %s must be a boolean value."
+msgstr ""
+
+#. translators: %s: setting name.
+#: src/Modules/WooCommerce/WooSchemaSettings.php:263
+msgid "WooCommerce schema setting %s must be a taxonomy slug."
+msgstr ""
+
+#. translators: %s: setting name.
+#: src/Modules/WooCommerce/WooSchemaSettings.php:275
+msgid "WooCommerce schema setting %s must be a known GTIN meta key."
+msgstr ""
+
+#. translators: %s: setting name.
+#: src/Modules/WooCommerce/WooSchemaSettings.php:287
+msgid "WooCommerce schema setting %s must be a list of attribute names."
+msgstr ""
+
+#. translators: %s: setting name.
+#: src/Modules/WooCommerce/WooSchemaSettings.php:298
+msgid "WooCommerce schema setting %s must be a string."
+msgstr ""
+
+#. translators: %s: setting name.
+#: src/Modules/WooCommerce/WooSchemaSettings.php:306
+msgid "WooCommerce schema setting %s is too long."
 msgstr ""
 
 #: src/Rest/AnalysisController.php:142
@@ -5444,6 +5954,12 @@ msgstr ""
 #: assets/js/dashboard-admin.js:513
 msgid "%s modules shown."
 msgstr ""
+
+#: assets/js/image-seo-admin.js:26
+msgid "%d image selected."
+msgid_plural "%d images selected."
+msgstr[0] ""
+msgstr[1] ""
 
 #: assets/js/importer-admin.js:119
 msgid "Conflicts with the existing value."
@@ -5846,10 +6362,6 @@ msgstr ""
 
 #: assets/js/metadata-sidebar.js:326
 msgid "Video"
-msgstr ""
-
-#: assets/js/metadata-sidebar.js:327
-msgid "Image"
 msgstr ""
 
 #: assets/js/metadata-sidebar.js:328
