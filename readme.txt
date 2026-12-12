@@ -2,9 +2,9 @@
 Contributors: maulikbhalodiya
 Tags: seo, meta tags, xml sitemap, schema, redirects
 Requires at least: 6.5
-Tested up to: 7.1
+Tested up to: 7.2
 Requires PHP: 8.2
-Stable tag: 0.2.0
+Stable tag: 0.3.0
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -43,6 +43,12 @@ Manage your website's essential SEO settings in one place. Enable only the modul
 * Review SEO information in the WordPress block editor.
 * Import supported SEO settings from Yoast SEO, Rank Math and All in One SEO.
 * Import supported redirect data.
+
+= Optional integrations =
+
+* Enable the WooCommerce integration for product metadata, product variables, product structured data and shop controls. Disabled by default.
+* Enable the Elementor integration for the native SEO panel, live analysis, breadcrumbs widget and FAQ schema. Disabled by default.
+* Enable Image SEO for the image inventory and bulk alt-text suggestions. Disabled by default.
 
 = Additional site tools =
 
@@ -127,6 +133,12 @@ Uninstalling the plugin removes the plugin's own log tables and its transients. 
 7. 404 Monitor catching real missing-page traffic, ready to convert into redirects.
 
 == Changelog ==
+
+= 0.3.0 =
+* New optional WooCommerce integration (disabled by default): product metadata and templates, product variables, product-aware analysis, Product and ProductGroup structured data with variation data, identifiers, prices, stock and reviews, product images and galleries, product-specific social metadata, and shop, archive and sitemap controls with native WooCommerce compatibility.
+* New optional Elementor integration (disabled by default): native SEO editor panel with metadata, schema and social controls, live and saved content analysis, save failure feedback with retry, breadcrumbs widget, per-widget FAQ schema, and Elementor-aware sitemap images.
+* New optional Image SEO (disabled by default): image metadata inventory with individual and reviewed bulk editing, template-based suggestions, and optional missing-attribute automation that preserves authored and explicitly empty attributes.
+* Product pages now use og:type product with the product metadata block and no article tags; unknown template tokens resolve empty instead of rendering literally; automatic Article yields to a valid Product entity unless explicitly selected.
 
 = 0.2.0 =
 * Custom post types: changing a published post slug now creates an automatic 301 redirect to the new URL when saved by a user who can manage site settings. Existing manual redirects are never overwritten, and no redirects are created for drafts.
