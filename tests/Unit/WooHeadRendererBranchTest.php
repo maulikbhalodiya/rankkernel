@@ -358,4 +358,47 @@ final class WooHeadRendererBranchTest extends TestCase {
 		$this->assertStringNotContainsString( 'product:availability', $out );
 		$this->assertStringNotContainsString( 'product:retailer_item_id', $out );
 	}
+
+	/**
+	 * A closed gate falls back to the generic title path.
+	 *
+	 * A stored product template holding wc_* tokens must never render Buy
+	 * for artifacts while the module is disabled: the closed gate skips
+	 * the product template branch entirely, stored templates and meta
+	 * stay untouched, and the generic title wins.
+	 */
+	public function test_closed_gate_falls_back_to_generic_title(): void {
+		$this->wooEnabled = false;
+
+		WooGate::resetCache();
+		WooTemplates::setSettings( null );
+
+		Functions\when( 'get_option' )->alias(
+			function ( string $key, mixed $fallback = false ): mixed {
+				if ( 'rankkernel_modules' === $key ) {
+					return [];
+				}
+
+				if ( 'rankkernel_settings' === $key ) {
+					return array_merge( SettingsStore::defaults(), $this->settingsOverrides );
+				}
+
+				if ( 'rankkernel_woocommerce' === $key ) {
+					return [ 'product_title_template' => 'Buy %%title%% for %%wc_price%%' ];
+				}
+
+				return $fallback;
+			}
+		);
+
+		WooGate::resetCache();
+
+		[ $ctx, $settings ] = $this->productContext();
+
+		$renderer = new HeadRenderer( $settings, null, $ctx );
+		$title    = $renderer->title( 'Fallback' );
+
+		$this->assertStringNotContainsString( 'Buy', (string) $title );
+		$this->assertSame( 'Widget – My Site', (string) $title );
+	}
 }

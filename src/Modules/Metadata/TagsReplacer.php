@@ -52,9 +52,18 @@ final class TagsReplacer {
 	 * Both passes must use the same pattern: a placeholder the replacement
 	 * matches but the scan never resolved would silently resolve to ''.
 	 *
+	 * Token syntax is %%name%% where name holds letters, digits and
+	 * underscores, matched case-insensitively and normalized to lowercase
+	 * before lookup, so %%TITLE%% never leaks as literal text. A lone
+	 * percent run (50%%), a spaced pair (%% not a token %%) or a dash
+	 * (%%wc-price%%) never matches and stays literal, which keeps
+	 * deliberate user literal text distinguishable from generated tokens.
+	 * Unknown or unresolvable token names in generated output always
+	 * resolve to an empty string, never leaking registered-token syntax.
+	 *
 	 * @var string
 	 */
-	private const TOKEN_PATTERN = '/%%([a-z_]+)%%/';
+	private const TOKEN_PATTERN = '/%%([A-Za-z0-9_]+)%%/';
 
 	/**
 	 * Memo cache keyed by (hash|field).
@@ -74,11 +83,19 @@ final class TagsReplacer {
 	private array $tokenCache = [];
 
 	/**
-	 * Replace tokens in a template, memoized by context hash + field.
+	 * Replace tokens in a template, memoized by context hash + field + template.
 	 *
 	 * Unknown tokens are stripped (replaced with ''). Custom tokens may be
 	 * injected via the `rankkernel/tokens` filter where `$map` is
 	 * token-name (no %%) => value.
+	 *
+	 * Contract for generated output: every %%name%% placeholder resolves to
+	 * its value or to an empty string when unknown or unresolvable, so
+	 * registered-token syntax never leaks literally. Token names fold to
+	 * lowercase before lookup, so case variants never leak either. Text
+	 * without the token shape (a lone 50%%, spaced %% or dashes) stays
+	 * literal by design, which distinguishes deliberate user literal text
+	 * from generated tokens.
 	 *
 	 * @param Context $ctx      Request context.
 	 * @param string  $template Template containing %%tokens%%.
@@ -86,7 +103,7 @@ final class TagsReplacer {
 	 * @return string Resolved template.
 	 */
 	public function replace( Context $ctx, string $template, string $field ): string {
-		$key = $ctx->hash() . '|' . $field;
+		$key = $ctx->hash() . '|' . $field . '|' . hash( 'sha256', $template );
 
 		if ( array_key_exists( $key, $this->memo ) ) {
 			return $this->memo[ $key ];
@@ -128,8 +145,9 @@ final class TagsReplacer {
 		if ( $hasTokenDelimiter ) {
 			// Parse the template for token placeholders and selectively resolve only tokens present in it,
 			// avoiding expensive unneeded operations (e.g., category DB queries, author meta, excerpt formatting).
+			// Names fold to lowercase so case variants share one lookup and never leak.
 			preg_match_all( self::TOKEN_PATTERN, $template, $matches );
-			$templateTokens = ! empty( $matches[1] ) ? array_unique( $matches[1] ) : [];
+			$templateTokens = ! empty( $matches[1] ) ? array_unique( array_map( 'strtolower', $matches[1] ) ) : [];
 		}
 
 		$map = [];
@@ -154,12 +172,27 @@ final class TagsReplacer {
 		 */
 		$map = apply_filters( 'rankkernel/tokens', $map, $ctx ); // phpcs:ignore WordPress.NamingConventions.ValidHookName.UseUnderscores -- public hook name, part of the plugin API, must stay stable.
 
-		if ( ! $hasTokenDelimiter ) {
-			return $template;
-		}
-
 		if ( ! is_array( $map ) ) {
 			$map = [];
+		} else {
+			// Custom filter keys fold to lowercase as well, so a filter
+			// adding CUSTOM still satisfies %%custom%% and %%CUSTOM%% alike.
+			// Non-string keys cannot name a token and are dropped.
+			$lowered = [];
+
+			foreach ( $map as $name => $value ) {
+				if ( ! is_string( $name ) ) {
+					continue;
+				}
+
+				$lowered[ strtolower( $name ) ] = $value;
+			}
+
+			$map = $lowered;
+		}
+
+		if ( ! $hasTokenDelimiter ) {
+			return $template;
 		}
 
 		// WooCommerce wc_* tokens (WO-004) resolve through the Woo bridge
@@ -176,7 +209,7 @@ final class TagsReplacer {
 		$resolved = preg_replace_callback(
 			self::TOKEN_PATTERN,
 			static function ( array $matches ) use ( $map ): string {
-				$token = $matches[1];
+				$token = strtolower( $matches[1] );
 
 				return isset( $map[ $token ] ) ? (string) $map[ $token ] : '';
 			},

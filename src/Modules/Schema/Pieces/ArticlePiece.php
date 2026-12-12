@@ -87,6 +87,15 @@ final class ArticlePiece implements PieceInterface {
 			return false;
 		}
 
+		// Product pages render the Product family instead of an automatic
+		// Article. The verdict is true only for automatic article-family
+		// selections with a valid product entity, so explicit selections
+		// are untouched. This piece only runs inside schema graph
+		// assembly, so the schema module is on by construction here.
+		if ( 'product' === $postType && ( new ProductPiece( $this->settings ) )->shouldSuppressAutomaticArticle( $ctx ) ) {
+			return false;
+		}
+
 		$effective = SchemaHelpers::effectiveType( $ctx, $this->settings );
 
 		if ( in_array( $effective, SchemaTypes::ARTICLE_FAMILY, true ) ) {

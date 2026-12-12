@@ -205,4 +205,50 @@ final class WooTagsReplacerBranchTest extends TestCase {
 
 		$this->assertSame( 'My Title: 15.00', ( new TagsReplacer() )->replace( $this->productContext(), '%%title%%: %%wc_price%%', 'title' ) );
 	}
+
+	/**
+	 * Woo tokens never leak on non-product contexts, even with data present.
+	 */
+	public function test_wc_tokens_empty_on_non_product_context(): void {
+		$fake        = new WooAdapterFakeProduct( 81 );
+		$fake->type  = 'simple';
+		$fake->price = '15.00';
+
+		$this->products[81] = $fake;
+
+		Functions\when( 'get_post_type' )->alias( static fn ( int $postId ): string|false => 'post' ); // phpcs:ignore Generic.CodeAnalysis.UnusedFunctionParameter.Found -- stub forces a non-product type for every id.
+
+		WooGate::resetCache();
+
+		$this->assertSame( '', ( new TagsReplacer() )->replace( $this->productContext(), '%%wc_price%%', 'non_product_price' ) );
+		$this->assertSame( 'X  Y', ( new TagsReplacer() )->replace( $this->productContext(), 'X %%wc_sku%% Y', 'non_product_sku' ) );
+	}
+
+	/**
+	 * Woo tokens resolve empty with missing data, never leaking syntax.
+	 */
+	public function test_wc_tokens_empty_with_missing_data(): void {
+		$this->products[81] = false;
+
+		$this->assertSame( '', ( new TagsReplacer() )->replace( $this->productContext(), '%%wc_price%%', 'missing_price' ) );
+		$this->assertSame( '', ( new TagsReplacer() )->replace( $this->productContext(), '%%WC_SKU%%', 'missing_sku_case' ) );
+		$this->assertSame( 'A  B', ( new TagsReplacer() )->replace( $this->productContext(), 'A %%unknown123%% B', 'missing_unknown' ) );
+	}
+
+	/**
+	 * Woo tokens resolve empty when the product adapter is missing.
+	 *
+	 * Covers the Woo deactivated and missing data shapes: no adapter means
+	 * no value, and the token shape never leaks into generated output.
+	 */
+	public function test_wc_tokens_empty_with_missing_product_adapter(): void {
+		$this->products[81] = false;
+
+		Functions\when( 'wc_get_product' )->justReturn( false );
+
+		WooGate::resetCache();
+		WooProductAdapter::clearCache();
+
+		$this->assertSame( '', ( new TagsReplacer() )->replace( $this->productContext(), '%%wc_shortdesc%%', 'deactivated_shortdesc' ) );
+	}
 }

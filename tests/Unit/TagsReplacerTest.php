@@ -215,23 +215,54 @@ final class TagsReplacerTest extends TestCase {
 		$ctx      = $this->makeContext( $query );
 		$replacer = new TagsReplacer();
 
-		Functions\when( 'apply_filters' )->justReturn(
-			[
-				'title'       => 'My Title',
-				'sitename'    => 'My Site',
-				'sep'         => '–',
-				'excerpt'     => '',
-				'date'        => '',
-				'author'      => '',
-				'category'    => '',
-				'page'        => '',
-				'currentdate' => '',
-			]
-		);
+		Functions\when( 'has_filter' )->justReturn( false );
+		Functions\when( 'apply_filters' )->alias( static fn ( string $hook, mixed $value = null ): mixed => $value );
 
 		$result = $replacer->replace( $ctx, 'Hello %%unknown%% world', 'field' );
 
 		$this->assertSame( 'Hello  world', $result );
+	}
+
+	/**
+	 * Registered-token syntax never leaks, even in uppercase or with digits.
+	 *
+	 * Unknown names in token shape resolve empty, while deliberate literal
+	 * text without the token shape stays literal.
+	 */
+	public function test_token_contract_never_leaks_registered_syntax(): void {
+		$query    = $this->makeQuery( 6, 'post' );
+		$ctx      = $this->makeContext( $query );
+		$replacer = new TagsReplacer();
+
+		Functions\when( 'has_filter' )->justReturn( false );
+		Functions\when( 'apply_filters' )->alias( static fn ( string $hook, mixed $value = null ): mixed => $value );
+
+		$this->assertSame( 'My Title', $replacer->replace( $ctx, '%%TITLE%%', 'case_title' ) );
+		$this->assertSame( '', $replacer->replace( $ctx, '%%FOOBAR%%', 'case_unknown' ) );
+		$this->assertSame( '', $replacer->replace( $ctx, '%%title2%%', 'digit_unknown' ) );
+		$this->assertSame( 'Save 50%% today', $replacer->replace( $ctx, 'Save 50%% today', 'literal_percent' ) );
+		$this->assertSame( '%% not a token %%', $replacer->replace( $ctx, '%% not a token %%', 'literal_spaced' ) );
+		$this->assertSame( '%%wc-price%%', $replacer->replace( $ctx, '%%wc-price%%', 'literal_dash' ) );
+	}
+
+	/**
+	 * Different templates on the same field resolve independently.
+	 *
+	 * The memo key includes the template, so a product template resolving
+	 * empty never blocks the generic template fallback on the same field.
+	 */
+	public function test_memo_includes_template_for_same_field(): void {
+		$query    = $this->makeQuery( 7, 'post' );
+		$ctx      = $this->makeContext( $query );
+		$replacer = new TagsReplacer();
+
+		Functions\when( 'has_filter' )->justReturn( false );
+		Functions\when( 'apply_filters' )->alias( static fn ( string $hook, mixed $value = null ): mixed => $value );
+
+		$empty = $replacer->replace( $ctx, '%%unknown%%', 'description' );
+
+		$this->assertSame( '', $empty );
+		$this->assertSame( 'My Title', $replacer->replace( $ctx, '%%title%%', 'description' ) );
 	}
 
 	/**

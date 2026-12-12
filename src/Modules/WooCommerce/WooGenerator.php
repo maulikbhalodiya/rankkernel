@@ -13,13 +13,16 @@ namespace RankKernel\Modules\WooCommerce;
 defined( 'ABSPATH' ) || exit;
 
 /**
- * Emits a generator tag naming the WooCommerce version, only when asked.
+ * WooCommerce generator cleanup, strictly opt-in (WO-032).
  *
- * Off by default: no tag, no version disclosure, no output at all. When
- * the generator setting is on, the tag carries the running WooCommerce
- * version from the WC_VERSION constant (or the stored version option when
- * the constant is unavailable), so the tag can never print a stale or
- * invented number.
+ * Off by default: no output, native tags untouched. When the generator
+ * setting is on with the WooCommerce module gate open, the native WooCommerce
+ * generator output is removed with no replacement duplicate: WooCommerce
+ * 9.4.5 appends its tag through wc_generator_tag() on the
+ * get_the_generator_html and get_the_generator_xhtml filters
+ * (see wc-template-hooks.php, do not modify WooCommerce), so removing that
+ * callback leaves the WordPress core generator and every unrelated plugin
+ * generator untouched while the WooCommerce line disappears.
  */
 final class WooGenerator {
 	/**
@@ -45,51 +48,41 @@ final class WooGenerator {
 	}
 
 	/**
-	 * Render the generator tag, no output unless opted in.
+	 * Remove the native WooCommerce generator output, never emit a duplicate.
+	 *
+	 * Runs at wp_head priority 1 through HeadRenderer, before core
+	 * wp_generator (priority 10) builds the tag, so removing the WooCommerce
+	 * filter callback here prevents the native WooCommerce line without
+	 * touching the WordPress core line or any unrelated plugin output.
+	 * Module off or cleanup off leaves every native tag present.
 	 */
 	public static function render(): void {
-		$tag = self::tag();
-
-		if ( '' === $tag ) {
+		if ( ! WooGate::active() ) {
 			return;
 		}
 
-		echo $tag . "\n"; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- escaped at build time in tag().
+		if ( true !== self::store()->get( 'generator', false ) ) {
+			return;
+		}
+
+		if ( ! function_exists( 'remove_filter' ) ) {
+			return;
+		}
+
+		remove_filter( 'get_the_generator_html', 'wc_generator_tag', 10 );
+		remove_filter( 'get_the_generator_xhtml', 'wc_generator_tag', 10 );
 	}
 
 	/**
-	 * Build the generator tag, empty unless opted in.
+	 * Build the generator tag, always empty: cleanup removes, never replaces.
 	 *
-	 * @return string Tag or empty string.
+	 * Kept for backward compatibility; the cleanup mode emits no RankKernel
+	 * duplicate tag, it only strips the native WooCommerce line.
+	 *
+	 * @return string Always an empty string.
 	 */
 	public static function tag(): string {
-		if ( ! WooGate::active() ) {
-			return '';
-		}
-
-		if ( true !== self::store()->get( 'generator', false ) ) {
-			return '';
-		}
-
-		$version = '';
-
-		if ( defined( 'WC_VERSION' ) && is_string( constant( 'WC_VERSION' ) ) ) {
-			$version = trim( (string) constant( 'WC_VERSION' ) );
-		} elseif ( function_exists( 'get_option' ) ) {
-			$stored = get_option( 'woocommerce_version', '' );
-
-			if ( is_string( $stored ) ) {
-				$version = trim( $stored );
-			}
-		}
-
-		$content = '' !== $version ? 'WooCommerce ' . $version : 'WooCommerce';
-
-		if ( function_exists( 'esc_attr' ) ) {
-			$content = esc_attr( $content );
-		}
-
-		return '<meta name="generator" content="' . $content . '" />';
+		return '';
 	}
 
 	/**

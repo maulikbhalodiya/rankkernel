@@ -716,7 +716,7 @@ final class ImageSeoPage {
 	/**
 	 * Read the stored preview items for the current user.
 	 *
-	 * @return array<int, array{id: int, filename: string, current: string, suggested: string, source: string, editable: bool}> Items.
+	 * @return array<int, array{id: int, filename: string, current: string, alt_status: string, suggested: string, source: string, editable: bool}> Items.
 	 */
 	private function readPreviewItems(): array {
 		$userId = function_exists( 'get_current_user_id' ) ? (int) get_current_user_id() : 0;

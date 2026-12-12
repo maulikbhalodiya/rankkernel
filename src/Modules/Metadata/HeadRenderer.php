@@ -186,8 +186,14 @@ final class HeadRenderer {
 
 		// WooCommerce product, shop and category title templates (WO-002,
 		// WO-005, WO-021): each wins only for its own context, otherwise
-		// the global template applies unchanged.
-		if ( class_exists( WooTemplates::class ) ) {
+		// the global template applies unchanged. Explicitly gated here as
+		// well as inside WooTemplates, so a closed module gate always falls
+		// back to the generic title path and a stored product template can
+		// never render Buy for artifacts while disabled. Stored templates
+		// and meta stay untouched, only the runtime selection falls back.
+		$wooGateOpen = class_exists( WooGate::class ) && WooGate::active();
+
+		if ( $wooGateOpen && class_exists( WooTemplates::class ) ) {
 			$wooTitle = WooTemplates::titleTemplate( $ctx->queriedId() );
 
 			if ( '' !== $wooTitle ) {
@@ -495,8 +501,13 @@ final class HeadRenderer {
 		// the template for this context wins over the global template
 		// when set. The product branch is guarded inside WooTemplates by
 		// the is_product() detector path, so a colliding term id on an
-		// archive never borrows the product template.
-		if ( class_exists( WooTemplates::class ) ) {
+		// archive never borrows the product template. Explicitly gated
+		// here as well, so a closed module gate falls back to the generic
+		// description path and never renders a stored product template
+		// with emptied tokens. Stored templates and meta stay untouched.
+		$wooGateOpen = class_exists( WooGate::class ) && WooGate::active();
+
+		if ( $wooGateOpen && class_exists( WooTemplates::class ) ) {
 			$wooTpl = WooTemplates::descriptionTemplate( $ctx->queriedId() );
 
 			if ( '' === $wooTpl && 'term' === $ctx->queriedType() && class_exists( WooTaxonomyDefaults::class ) ) {
@@ -537,8 +548,10 @@ final class HeadRenderer {
 		// wins over the generic excerpt for products. The excerpt
 		// fallback below stays the last resort. Guarded inside
 		// WooTemplates by the is_product() detector path, so archives
-		// never borrow a colliding product short description.
-		if ( class_exists( WooTemplates::class ) ) {
+		// never borrow a colliding product short description. Explicitly
+		// gated here as well, so a closed module gate never borrows the
+		// product fallback and always reaches the generic excerpt path.
+		if ( $wooGateOpen && class_exists( WooTemplates::class ) ) {
 			$wooDesc = WooTemplates::fallbackDescription( $ctx->queriedId() );
 
 			if ( '' !== $wooDesc ) {

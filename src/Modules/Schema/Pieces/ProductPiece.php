@@ -166,15 +166,86 @@ class ProductPiece implements PieceInterface {
 	/**
 	 * Whether the piece is needed.
 	 *
+	 * An explicit article family selection wins over the product
+	 * mapping, so our graph yields and single ownership holds. The
+	 * valid entity still builds for the native suppression verdict,
+	 * keeping native Product output off the explicit article page.
+	 *
 	 * @param Context $ctx Request context.
 	 * @return bool The result.
 	 */
 	public function isNeeded( Context $ctx ): bool {
-		if ( ! SchemaTypes::mapsToProduct( SchemaHelpers::effectiveType( $ctx, $this->settings ) ) ) {
+		$effective = SchemaHelpers::effectiveType( $ctx, $this->settings );
+
+		if ( ! SchemaTypes::mapsToProduct( $effective ) ) {
+			return false;
+		}
+
+		if ( SchemaTypes::isArticleFamily( $effective ) && $this->hasExplicitSelection( $ctx ) ) {
 			return false;
 		}
 
 		return $this->isComplete( $ctx );
+	}
+
+	/**
+	 * Whether the automatic Article node must yield to our product family.
+	 *
+	 * True only when our valid product entity renders for the page and
+	 * the effective article type is automatic, with no explicit payload
+	 * type and no explicit per post type default. Explicit selections
+	 * always win and are never suppressed. Call only when the schema
+	 * printing module is on, mirroring the WooCommerceModule native
+	 * suppression filter, so a disabled schema module keeps native
+	 * output in place. An invalid or absent ours reads false, so
+	 * native output survives exactly like the native verdict.
+	 *
+	 * @param Context $ctx Request context.
+	 * @return bool True only when the automatic Article must be suppressed.
+	 */
+	public function shouldSuppressAutomaticArticle( Context $ctx ): bool {
+		if ( ! $this->shouldSuppressNative( $ctx ) ) {
+			return false;
+		}
+
+		if ( ! SchemaTypes::isArticleFamily( SchemaHelpers::effectiveType( $ctx, $this->settings ) ) ) {
+			return false;
+		}
+
+		return ! $this->hasExplicitSelection( $ctx );
+	}
+
+	/**
+	 * Whether a manual schema type selection exists for the page.
+	 *
+	 * Reads the payload type first, then the per post type default,
+	 * through the central hierarchy, so the verdict agrees with the
+	 * effective type the pieces render.
+	 *
+	 * @param Context $ctx Request context.
+	 * @return bool True when the author explicitly selected a type.
+	 */
+	private function hasExplicitSelection( Context $ctx ): bool {
+		$payload = SchemaHelpers::payloadType( $ctx );
+
+		$postType = '';
+		$postId   = $ctx->queriedId();
+
+		if ( 0 < $postId && function_exists( 'get_post_type' ) && is_callable( 'get_post_type' ) ) {
+			$slug = call_user_func( 'get_post_type', $postId );
+
+			if ( is_string( $slug ) ) {
+				$postType = trim( $slug );
+			}
+		}
+
+		$default = '';
+
+		if ( '' !== $postType ) {
+			$default = trim( (string) $this->settings->get( 'schema_default_' . $postType, '' ) );
+		}
+
+		return SchemaTypes::hasExplicitSelection( $payload, $default );
 	}
 
 	/**
@@ -1860,11 +1931,15 @@ class ProductPiece implements PieceInterface {
 	/**
 	 * Match chosen attributes to one variant, exact match only.
 	 *
-	 * Every chosen pair must equal the variant value after trimming;
-	 * zero or several matches return null. The frozen adapter contract
-	 * carries no per variant attributes, so the live variable branch
-	 * always reports AggregateOffer and this helper stays available
-	 * for synthetic verification and future data.
+	 * DECISION: no request driven offer switching is wired. A variant
+	 * preselected through the query string renders the same truthful
+	 * group, so this helper stays as the future exact match hook with
+	 * no production caller. Every chosen pair must equal the variant
+	 * value after trimming, and zero or several matches return null.
+	 * Matching stays exact, never substring or case folded, because
+	 * global values are stored as slugs and WooCommerce already strips
+	 * the attribute prefix in get_attributes, so the public shapes this
+	 * hook will read already carry clean keys.
 	 *
 	 * @param array<int, mixed>    $variants Variant rows.
 	 * @param array<string, mixed> $chosen  Chosen attributes.
