@@ -62,7 +62,8 @@ Elementor and WooCommerce integrations activate only when the respective plugin 
 
 ## Compatibility
 
-- Requires WordPress 6.5 or later, PHP 8.2 or later.
+- Requires WordPress 6.5 or later.
+- PHP 8.2+.
 - Tested up to WordPress 7.2.
 - Representative verified versions: WooCommerce 9.4.5 and 11.3.2, Elementor 3.21.8 and 4.4.3.
 - Elementor PRO and other premium workflows are untested. Premium compatibility is not claimed.
