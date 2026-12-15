@@ -49,7 +49,7 @@
 		}
 	}
 
-	function translate( text ) {
+	function __( text ) {
 		try {
 			if ( window.wp && window.wp.i18n && 'function' === typeof window.wp.i18n.__ ) {
 				return window.wp.i18n.__( text, 'rankkernel' );
@@ -772,7 +772,7 @@
 
 			if ( ! impl ) {
 				requeue( inFlight );
-				setStatus( 'failed', translate( 'No save transport is available.' ) );
+				setStatus( 'failed', __( 'No save transport is available.' ) );
 
 				return Promise.resolve( { saved: false, reason: 'no-transport' } );
 			}
@@ -789,7 +789,7 @@
 
 				if ( ! response || false === response.ok ) {
 					requeue( inFlight );
-					setStatus( 'failed', translate( 'Saving failed. Try again.' ) );
+					setStatus( 'failed', __( 'Saving failed. Try again.' ) );
 
 					return { saved: false };
 				}
@@ -810,7 +810,7 @@
 						return { saved: true };
 					}, function () {
 						requeue( inFlight );
-						setStatus( 'failed', translate( 'Saving failed. Try again.' ) );
+						setStatus( 'failed', __( 'Saving failed. Try again.' ) );
 
 						return { saved: false };
 					} );
@@ -826,7 +826,7 @@
 				}
 
 				requeue( inFlight );
-				setStatus( 'failed', translate( 'Saving failed. Try again.' ) );
+				setStatus( 'failed', __( 'Saving failed. Try again.' ) );
 
 				return { saved: false };
 			} );
@@ -1209,7 +1209,7 @@
 			type: 'button',
 			className: 'rk-el-token-toggle',
 			'aria-expanded': 'false',
-			text: '+ ' + translate( 'Token' )
+			text: '+ ' + __( 'Token' )
 		} );
 		var list = h( 'div', { className: 'rk-el-token-list', hidden: true } );
 
@@ -1219,7 +1219,7 @@
 				type: 'button',
 				className: 'rk-el-token',
 				title: token + ' ' + label,
-				'aria-label': translate( 'Insert token' ) + ' ' + token
+				'aria-label': __( 'Insert token' ) + ' ' + token
 			}, [ h( 'span', { className: 'rk-el-token-name', text: token } ) ] );
 
 			item.addEventListener( 'click', function () {
@@ -1246,14 +1246,14 @@
 		var list = Array.isArray( keywords ) ? keywords.slice() : [];
 		var wrap = h( 'div', { className: 'rk-el-field' } );
 
-		wrap.appendChild( h( 'span', { className: 'rk-el-label', id: 'rk-el-kw-label', text: translate( 'Focus keywords' ) } ) );
+		wrap.appendChild( h( 'span', { className: 'rk-el-label', id: 'rk-el-kw-label', text: __( 'Focus keywords' ) } ) );
 
 		var chips = h( 'div', { className: 'rk-el-chips', role: 'list', 'aria-labelledby': 'rk-el-kw-label' } );
 		var input = h( 'input', {
 			className: 'rk-el-input rk-el-kw-input',
 			type: 'text',
 			placeholder: list.length ? '' : 'e.g. SEO plugin, WordPress',
-			'aria-label': translate( 'Add a focus keyword' )
+			'aria-label': __( 'Add a focus keyword' )
 		} );
 
 		function render() {
@@ -1270,9 +1270,9 @@
 
 				if ( primary ) {
 					chip.appendChild( h( 'span', { className: 'rk-el-chip-star', 'aria-hidden': 'true', text: '★' } ) );
-					chip.appendChild( h( 'span', { className: 'rk-el-sr', text: translate( 'Primary keyword: ' ) } ) );
+					chip.appendChild( h( 'span', { className: 'rk-el-sr', text: __( 'Primary keyword: ' ) } ) );
 				} else {
-					chip.appendChild( h( 'span', { className: 'rk-el-sr', text: translate( 'Secondary keyword: ' ) } ) );
+					chip.appendChild( h( 'span', { className: 'rk-el-sr', text: __( 'Secondary keyword: ' ) } ) );
 				}
 
 				chip.appendChild( h( 'span', { text: kw } ) );
@@ -1280,7 +1280,7 @@
 				var remove = h( 'button', {
 					type: 'button',
 					className: 'rk-el-chip-remove',
-					'aria-label': translate( 'Remove keyword' ) + ': ' + kw,
+					'aria-label': __( 'Remove keyword' ) + ': ' + kw,
 					text: '×'
 				} );
 
@@ -1331,7 +1331,7 @@
 		render();
 		wrap.appendChild( chips );
 		wrap.appendChild( input );
-		wrap.appendChild( h( 'p', { className: 'rk-el-help', text: translate( 'The first keyword is the primary one. Every later keyword is a secondary keyword.' ) } ) );
+		wrap.appendChild( h( 'p', { className: 'rk-el-help', text: __( 'The first keyword is the primary one. Every later keyword is a secondary keyword.' ) } ) );
 
 		return {
 			wrap: wrap,
@@ -1345,7 +1345,7 @@
 	function pickImage( onPick, onFail ) {
 		try {
 			if ( window.wp && window.wp.media ) {
-				var frame = window.wp.media( { title: translate( 'Select image' ), multiple: false } );
+				var frame = window.wp.media( { title: __( 'Select image' ), multiple: false } );
 
 				frame.on( 'select', function () {
 					try {
@@ -1386,7 +1386,7 @@
 			}
 
 			if ( isEmpty( current.image ) ) {
-				thumb.appendChild( h( 'span', { className: 'rk-el-thumb-empty', text: translate( 'No image' ) } ) );
+				thumb.appendChild( h( 'span', { className: 'rk-el-thumb-empty', text: __( 'No image' ) } ) );
 				return;
 			}
 
@@ -1408,9 +1408,9 @@
 			type: 'button',
 			className: 'rk-el-button',
 			disabled: mediaAvailable ? null : true,
-			text: current.image ? translate( 'Replace image' ) : translate( 'Select image' )
+			text: current.image ? __( 'Replace image' ) : __( 'Select image' )
 		} );
-		var removeButton = h( 'button', { type: 'button', className: 'rk-el-button', text: translate( 'Remove' ) } );
+		var removeButton = h( 'button', { type: 'button', className: 'rk-el-button', text: __( 'Remove' ) } );
 
 		selectButton.addEventListener( 'click', function () {
 			pickImage( function ( url, id ) {
@@ -1419,7 +1419,7 @@
 				renderThumb();
 				opts.onPick( url, id );
 			}, function () {
-				opts.onError( translate( 'Could not open the media library. Paste an image URL instead.' ) );
+				opts.onError( __( 'Could not open the media library. Paste an image URL instead.' ) );
 			} );
 		} );
 
@@ -1435,7 +1435,7 @@
 		wrap.appendChild( actions );
 
 		if ( ! mediaAvailable ) {
-			wrap.appendChild( h( 'p', { className: 'rk-el-help', text: translate( 'The media library is unavailable here, paste an image URL instead.' ) } ) );
+			wrap.appendChild( h( 'p', { className: 'rk-el-help', text: __( 'The media library is unavailable here, paste an image URL instead.' ) } ) );
 		}
 
 		urlInput.addEventListener( 'change', function () {
@@ -1561,12 +1561,12 @@
 		var root = h( 'section', {
 			className: 'rk-elementor',
 			id: 'rk-el-panel',
-			'aria-label': translate( 'RankKernel SEO' )
+			'aria-label': __( 'RankKernel SEO' )
 		} );
 
 		var head = h( 'div', { className: 'rk-el-head' } );
 
-		head.appendChild( h( 'h2', { className: 'rk-el-title', text: translate( 'RankKernel SEO' ) } ) );
+		head.appendChild( h( 'h2', { className: 'rk-el-title', text: __( 'RankKernel SEO' ) } ) );
 
 		var score = h( 'p', { className: 'rk-el-score', role: 'status' } );
 
@@ -1579,7 +1579,7 @@
 		var saveNow = h( 'button', {
 			type: 'button',
 			className: 'rk-el-button rk-el-save-now',
-			text: translate( 'Save SEO now' )
+			text: __( 'Save SEO now' )
 		} );
 
 		saveNow.addEventListener( 'click', function () {
@@ -1589,7 +1589,7 @@
 		head.appendChild( saveNow );
 		root.appendChild( head );
 
-		var tabs = h( 'div', { className: 'rk-el-tabs', role: 'tablist', 'aria-label': translate( 'SEO sections' ) } );
+		var tabs = h( 'div', { className: 'rk-el-tabs', role: 'tablist', 'aria-label': __( 'SEO sections' ) } );
 		var sections = {};
 		var names = [ 'General', 'Social', 'Schema', 'Advanced' ];
 
@@ -1606,7 +1606,7 @@
 				role: 'tab',
 				'aria-selected': 0 === index ? 'true' : 'false',
 				'aria-controls': 'rk-el-section-' + name.toLowerCase(),
-				text: translate( name )
+				text: __( name )
 			} );
 
 			tab.addEventListener( 'click', function () {
@@ -1635,10 +1635,10 @@
 		function refreshStatus() {
 			var status = store.getStatus();
 			var labels = {
-				unsaved: translate( 'Unsaved changes' ),
-				saving: translate( 'Saving…' ),
-				saved: translate( 'Saved' ),
-				failed: translate( 'Save failed' )
+				unsaved: __( 'Unsaved changes' ),
+				saving: __( 'Saving…' ),
+				saved: __( 'Saved' ),
+				failed: __( 'Save failed' )
 			};
 
 			statusLine.setAttribute( 'data-rk-status', status );
@@ -1651,7 +1651,7 @@
 			var retry = root.querySelector ? root.querySelector( '.rk-el-retry' ) : null;
 
 			if ( 'failed' === status && ! retry ) {
-				var button = h( 'button', { type: 'button', className: 'rk-el-button rk-el-retry', text: translate( 'Retry' ) } );
+				var button = h( 'button', { type: 'button', className: 'rk-el-button rk-el-retry', text: __( 'Retry' ) } );
 
 				button.addEventListener( 'click', function () {
 					store.retry();
@@ -1709,7 +1709,7 @@
 
 		var titleField = textField( {
 			id: 'rk-el-title',
-			label: translate( 'SEO title' ),
+			label: __( 'SEO title' ),
 			value: meta.title,
 			tokenizable: true,
 			tokens: tokenLabels,
@@ -1728,7 +1728,7 @@
 
 		var descField = textField( {
 			id: 'rk-el-description',
-			label: translate( 'Meta description' ),
+			label: __( 'Meta description' ),
 			textarea: true,
 			value: meta.description,
 			tokenizable: true,
@@ -1748,9 +1748,9 @@
 
 		var slugField = textField( {
 			id: 'rk-el-slug',
-			label: translate( 'Slug' ),
+			label: __( 'Slug' ),
 			value: initial.slug,
-			help: translate( 'Saved through the REST API. The shown value is the last server readback.' ),
+			help: __( 'Saved through the REST API. The shown value is the last server readback.' ),
 			onChange: function ( value ) {
 				draft( 'slug', value );
 				scheduleAnalysis();
@@ -1777,17 +1777,17 @@
 
 			serp.appendChild( h( 'p', { className: 'rk-el-serp-site', text: cfg.siteName || cfg.siteUrl || '' } ) );
 			serp.appendChild( h( 'p', { className: 'rk-el-serp-url', text: shortUrl( permalink ) } ) );
-			serp.appendChild( h( 'p', { className: 'rk-el-serp-title', text: titleEff.text || translate( 'Untitled' ) } ) );
+			serp.appendChild( h( 'p', { className: 'rk-el-serp-title', text: titleEff.text || __( 'Untitled' ) } ) );
 			serp.appendChild( h( 'p', { className: 'rk-el-serp-desc', text: descEff.text } ) );
 
 			if ( false === current.robots.index ) {
-				serp.appendChild( h( 'p', { className: 'rk-el-serp-noindex', text: translate( 'Noindex is on: this post is hidden from search results.' ) } ) );
+				serp.appendChild( h( 'p', { className: 'rk-el-serp-noindex', text: __( 'Noindex is on: this post is hidden from search results.' ) } ) );
 			}
 		}
 
 		var canonicalField = textField( {
 			id: 'rk-el-canonical',
-			label: translate( 'Canonical URL' ),
+			label: __( 'Canonical URL' ),
 			inputType: 'url',
 			value: meta.canonical,
 			onChange: function ( value ) {
@@ -1800,7 +1800,7 @@
 		/* ---- Social ---- */
 		var ogTitle = textField( {
 			id: 'rk-el-og-title',
-			label: translate( 'Open Graph title' ),
+			label: __( 'Open Graph title' ),
 			value: meta.og.title,
 			onChange: function ( value ) { draft( 'og.title', value ); }
 		} );
@@ -1809,7 +1809,7 @@
 
 		var ogDesc = textField( {
 			id: 'rk-el-og-description',
-			label: translate( 'Open Graph description' ),
+			label: __( 'Open Graph description' ),
 			textarea: true,
 			value: meta.og.description,
 			onChange: function ( value ) { draft( 'og.description', value ); }
@@ -1819,7 +1819,7 @@
 
 		var ogImage = imageField( {
 			id: 'rk-el-og-image',
-			label: translate( 'Open Graph image' ),
+			label: __( 'Open Graph image' ),
 			value: meta.og.image,
 			imageId: meta.og.image_id,
 			onPick: function ( url, id ) {
@@ -1835,12 +1835,12 @@
 
 		var twCard = textField( {
 			id: 'rk-el-twitter-card',
-			label: translate( 'Twitter card' ),
+			label: __( 'Twitter card' ),
 			select: true,
 			value: meta.twitter.card,
 			options: [
-				{ value: 'summary_large_image', label: translate( 'Large image card' ) },
-				{ value: 'summary', label: translate( 'Small image card' ) }
+				{ value: 'summary_large_image', label: __( 'Large image card' ) },
+				{ value: 'summary', label: __( 'Small image card' ) }
 			],
 			onChange: function ( value ) { draft( 'twitter.card', value ); }
 		} );
@@ -1849,7 +1849,7 @@
 
 		var twTitle = textField( {
 			id: 'rk-el-twitter-title',
-			label: translate( 'Twitter title' ),
+			label: __( 'Twitter title' ),
 			value: meta.twitter.title,
 			onChange: function ( value ) { draft( 'twitter.title', value ); }
 		} );
@@ -1858,7 +1858,7 @@
 
 		var twDesc = textField( {
 			id: 'rk-el-twitter-description',
-			label: translate( 'Twitter description' ),
+			label: __( 'Twitter description' ),
 			textarea: true,
 			value: meta.twitter.description,
 			onChange: function ( value ) { draft( 'twitter.description', value ); }
@@ -1868,7 +1868,7 @@
 
 		var twImage = imageField( {
 			id: 'rk-el-twitter-image',
-			label: translate( 'Twitter image' ),
+			label: __( 'Twitter image' ),
 			value: meta.twitter.image,
 			imageId: meta.twitter.image_id,
 			onPick: function ( url, id ) {
@@ -1885,10 +1885,10 @@
 		/* ---- Schema ---- */
 		var schemaType = textField( {
 			id: 'rk-el-schema-type',
-			label: translate( 'Schema type' ),
+			label: __( 'Schema type' ),
 			select: true,
 			value: schemaTypeOf( meta.schema ),
-			options: [ { value: '', label: translate( 'Automatic' ) } ].concat( SCHEMA_TYPES.map( function ( type ) {
+			options: [ { value: '', label: __( 'Automatic' ) } ].concat( SCHEMA_TYPES.map( function ( type ) {
 				return { value: type, label: type };
 			} ) ),
 			onChange: function ( value ) { draft( 'schema.type', value ); renderSchemaFields(); }
@@ -1898,9 +1898,9 @@
 
 		var schemaDisabled = textField( {
 			id: 'rk-el-schema-disabled',
-			label: translate( 'Schema output' ),
+			label: __( 'Schema output' ),
 			checkbox: true,
-			checkLabel: translate( 'Disable schema output for this post' ),
+			checkLabel: __( 'Disable schema output for this post' ),
 			value: Boolean( schemaObject( meta.schema ).disabled ),
 			onChange: function ( value ) { draft( 'schema.disabled', value ); }
 		} );
@@ -1945,11 +1945,11 @@
 
 		var customField = textField( {
 			id: 'rk-el-schema-custom',
-			label: translate( 'Custom JSON-LD' ),
+			label: __( 'Custom JSON-LD' ),
 			textarea: true,
 			rows: 5,
 			value: JSON.stringify( schemaCustomOf( meta.schema ), null, 2 ),
-			help: translate( 'Must be a valid JSON object.' ),
+			help: __( 'Must be a valid JSON object.' ),
 			onChange: function ( value ) {
 				var trimmed = String( value || '' ).trim();
 
@@ -1977,9 +1977,9 @@
 		/* ---- Advanced ---- */
 		var indexField = textField( {
 			id: 'rk-el-robots-index',
-			label: translate( 'Indexing' ),
+			label: __( 'Indexing' ),
 			checkbox: true,
-			checkLabel: translate( 'Allow search engines to index this post' ),
+			checkLabel: __( 'Allow search engines to index this post' ),
 			value: false !== meta.robots.index,
 			onChange: function ( value ) { draft( 'robots.index', true === value ); renderSerp(); }
 		} );
@@ -1988,9 +1988,9 @@
 
 		var followField = textField( {
 			id: 'rk-el-robots-follow',
-			label: translate( 'Links' ),
+			label: __( 'Links' ),
 			checkbox: true,
-			checkLabel: translate( 'Allow search engines to follow links' ),
+			checkLabel: __( 'Allow search engines to follow links' ),
 			value: false !== meta.robots.follow,
 			onChange: function ( value ) { draft( 'robots.follow', true === value ); }
 		} );
@@ -2002,9 +2002,9 @@
 			[ 'noimageindex', 'Do not index images on this page' ] ].forEach( function ( row ) {
 			var field = textField( {
 				id: 'rk-el-robots-' + row[ 0 ],
-				label: translate( 'Advanced robots' ),
+				label: __( 'Advanced robots' ),
 				checkbox: true,
-				checkLabel: translate( row[ 1 ] ),
+				checkLabel: __( row[ 1 ] ),
 				value: true === meta.robots[ row[ 0 ] ],
 				onChange: function ( value ) { draft( 'robots.' + row[ 0 ], true === value ); }
 			} );
@@ -2014,7 +2014,7 @@
 
 		var maxSnippet = textField( {
 			id: 'rk-el-max-snippet',
-			label: translate( 'Max snippet length' ),
+			label: __( 'Max snippet length' ),
 			inputType: 'number',
 			value: meta.robots.max_snippet,
 			onChange: function ( value ) { draft( 'robots.max_snippet', value ); }
@@ -2024,11 +2024,11 @@
 
 		var maxImagePreview = textField( {
 			id: 'rk-el-max-image-preview',
-			label: translate( 'Max image preview' ),
+			label: __( 'Max image preview' ),
 			select: true,
 			value: meta.robots.max_image_preview || '',
 			options: [
-				{ value: '', label: translate( 'Default' ) },
+				{ value: '', label: __( 'Default' ) },
 				{ value: 'none', label: 'none' },
 				{ value: 'standard', label: 'standard' },
 				{ value: 'large', label: 'large' }
@@ -2040,7 +2040,7 @@
 
 		var maxVideoPreview = textField( {
 			id: 'rk-el-max-video-preview',
-			label: translate( 'Max video preview (seconds)' ),
+			label: __( 'Max video preview (seconds)' ),
 			inputType: 'number',
 			value: meta.robots.max_video_preview,
 			onChange: function ( value ) { draft( 'robots.max_video_preview', value ); }
@@ -2050,7 +2050,7 @@
 
 		var breadcrumbField = textField( {
 			id: 'rk-el-breadcrumb-title',
-			label: translate( 'Breadcrumb title' ),
+			label: __( 'Breadcrumb title' ),
 			value: meta.flags.breadcrumb_title,
 			onChange: function ( value ) { draft( 'flags.breadcrumb_title', value ); }
 		} );
@@ -2065,10 +2065,10 @@
 			var selected = initial.primaryTerms[ taxonomy.slug ] || 0;
 			var field = textField( {
 				id: 'rk-el-primary-' + taxonomy.slug,
-				label: translate( 'Primary' ) + ' ' + ( taxonomy.label || taxonomy.slug ),
+				label: __( 'Primary' ) + ' ' + ( taxonomy.label || taxonomy.slug ),
 				select: true,
 				value: String( selected ),
-				options: [ { value: '0', label: translate( 'Automatic' ) } ].concat(
+				options: [ { value: '0', label: __( 'Automatic' ) } ].concat(
 					( taxonomy.terms || [] ).map( function ( term ) {
 						return { value: String( term.id ), label: term.name || String( term.id ) };
 					} )
@@ -2081,9 +2081,9 @@
 
 		var pillarField = textField( {
 			id: 'rk-el-pillar',
-			label: translate( 'Cornerstone content' ),
+			label: __( 'Cornerstone content' ),
 			checkbox: true,
-			checkLabel: translate( 'Mark as pillar content' ),
+			checkLabel: __( 'Mark as pillar content' ),
 			value: true === meta.flags.pillar,
 			onChange: function ( value ) { draft( 'flags.pillar', true === value ); }
 		} );
@@ -2100,7 +2100,7 @@
 			}
 
 			if ( ! result || ! result.keywords || ! result.keywords.length ) {
-				score.appendChild( document.createTextNode( translate( 'Add a focus keyword to run the content analysis.' ) ) );
+				score.appendChild( document.createTextNode( __( 'Add a focus keyword to run the content analysis.' ) ) );
 				score.setAttribute( 'data-rk-band', 'none' );
 				return;
 			}
@@ -2111,7 +2111,7 @@
 			if ( partial ) {
 				var note = document.createElement( 'p' );
 				note.className = 'rk-el-partial';
-				note.appendChild( document.createTextNode( translate( 'Analysis is based on partial content: the page exceeds the collectible size.' ) ) );
+				note.appendChild( document.createTextNode( __( 'Analysis is based on partial content: the page exceeds the collectible size.' ) ) );
 				score.appendChild( note );
 			}
 		}
