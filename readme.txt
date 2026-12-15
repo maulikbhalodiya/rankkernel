@@ -88,6 +88,10 @@ No. RankKernel generates XML sitemaps, but search engines control crawling and i
 
 RankKernel provides import tools for supported data from Yoast SEO, Rank Math and All in One SEO, along with redirect import functionality.
 
+= Do I need Elementor or WooCommerce installed? =
+
+No. The Elementor and WooCommerce integrations are optional modules that stay disabled until you enable them, and they activate only when the respective plugin is present. Image SEO is equally optional and works on the media library alone.
+
 = Can I activate RankKernel across a WordPress multisite network? =
 
 Network activation is not supported. RankKernel is designed to be activated separately on individual WordPress sites.
