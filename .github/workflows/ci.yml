@@ -95,7 +95,7 @@ jobs:
         run: |
           set -euo pipefail
           WP_PATH=/tmp/rankkernel-wp
-          wp core download --version=7.1.4 --path="$WP_PATH" --force
+          wp core download --version=7.2 --path="$WP_PATH" --force
           wp config create --path="$WP_PATH" --dbname=wordpress --dbuser=root --dbpass=root --dbhost=127.0.0.1 --skip-check
           wp core install --path="$WP_PATH" --url=http://localhost:8080 --title=RankKernel-CI --admin_user=admin --admin_password=Admin-2026! --admin_email=admin@example.test --skip-email
           ln -s "$GITHUB_WORKSPACE" "$WP_PATH/wp-content/plugins/rankkernel"
