@@ -812,7 +812,8 @@ final class PluginTest extends TestCase {
 
 		$readme_source = (string) file_get_contents( $root . '/readme.txt' ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_get_contents_file_get_contents -- test reads a local plugin file.
 		$this->assertSame( 1, preg_match( '/^Tested up to:\s*(\S+)/m', $readme_source, $readme_header ) );
-		$this->assertSame( '7.2', $readme_header[1], 'readme.txt must stay at the verified release (WP 7.2 verified in LAB3, see V030-RELEASE-READINESS.md)' );
+		$verified_release = '7.2';
+		$this->assertSame( $verified_release, $readme_header[1], 'readme.txt must stay at the WordPress release actually verified against the plugin (currently ' . $verified_release . ')' );
 	}
 
 	/**
